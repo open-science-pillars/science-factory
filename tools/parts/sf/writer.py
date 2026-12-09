@@ -386,7 +386,7 @@ def notebook_variation(study: Study, label: str) -> dict:
         raise Refused(f"the variation \"{label}\" names no inputs (`registered.log_variation(..., inputs=[...])`, factory version 0.54.0): the tool "
                       "runs its code again on them before its record may feed a figure")
     for x in inputs:
-        f = Path(str(x.get("path") or ""))
+        f = notebook_input(study, log.parent, x.get("path"))  # factory version 0.60.1: by its path from the notebook, or found in a copy
         if not f.is_file() or sha_file(f) != x.get("sha256"):
             raise Refused(f"the variation \"{label}\" read {f}, which is not the file it logged (its checksum differs)")
     found["record_data"] = rerun_variation(study, log.parent, found)
@@ -408,10 +408,13 @@ def rerun_variation(study: Study, folder: Path, found: dict) -> dict:
             shutil.copytree(folder, work, ignore=lambda d, names: [n for n in names if n in ("rerun", "__pycache__", "__marimo__")])
             rec = work / found["record"]["file"]
             rec.unlink(missing_ok=True)
+            helper = work / REGISTERED_FILE  # factory version 0.60.1: the helper names the study by its path from the notebook, which the
+            if helper.is_file():  # scratch copy does not keep; there it names the study where it is
+                helper.write_text(re.sub(r"(?m)^STUDY = .*$", lambda _m: f"STUDY = Path({str(study.d.resolve())!r})", helper.read_text()))
             code = work / found["code"]["file"]
             try:
                 ready = sandbox.Prepared(["uv", "run"], code, scratch, pin=scripts_pin(), untrusted=[folder, study.d], mark=("SF_INSIDE_A_STEP", "notebook"))
-                ran = ready.run([str(code)], work, also_read=[str(Path(x["path"])) for x in found["inputs"]] + [str(study.d)],
+                ran = ready.run([str(code)], work, also_read=[str(notebook_input(study, folder, x.get("path"))) for x in found["inputs"]] + [str(study.d)],
                                 never_write=[str(folder), str(study.d)])
             except sandbox.Cannot as why:
                 raise Refused(f"the variation's code was not run again: {why}")
@@ -1841,6 +1844,63 @@ def ai_use_from(prov: dict, writer: str | None, model: str | None, drew_figures:
     return s
 
 
+# ---- a paper started again (factory version 0.60.1) ------------------------------------------------------------------------------------
+STARTED_AGAIN = "started.again"  # the scientist's word that the paper starts again: git's versions of draft.md before it are the earlier paper's
+
+
+def draft_in_git(out: Path) -> tuple:
+    """(the repository's top, draft.md's path in it, the commits that hold a draft.md there, oldest first), found from the nearest folder
+    that is there (the paper's folder may be gone); (None, None, []) outside git."""
+    near = Path(out)
+    while not near.is_dir() and near != near.parent:
+        near = near.parent
+    top = git("-C", str(near), "rev-parse", "--show-toplevel")
+    if top is None or top.returncode != 0:
+        return None, None, []
+    root = Path(top.stdout.strip())
+    rel = (Path(out).resolve() / "draft.md").relative_to(root.resolve()).as_posix()
+    got = git("-C", str(root), "log", "--reverse", "--format=%H", "--", rel)
+    commits = [c for c in (got.stdout.split() if got is not None and got.returncode == 0 else [])
+               if (git("-C", str(root), "cat-file", "-e", f"{c}:{rel}") or subprocess.CompletedProcess([], 1)).returncode == 0]
+    return root, rel, commits
+
+
+def earlier_paper_gone(out: Path, m: Manuscript) -> None:
+    """Refused, with what to do, when a paper is begun in a folder whose manuscript log knows no version and git holds versions of its
+    draft.md from before, and the scientist has not said to start again: those versions would otherwise be read as theirs."""
+    if m.versions() or m.last(STARTED_AGAIN):
+        return
+    _root, rel, commits = draft_in_git(out)
+    if commits:
+        raise Refused(f"{out.name}'s paper folder was here before: git holds {len(commits)} version(s) of {rel}, the last at commit {commits[-1][:12]}, "
+                      "and its manuscript log is gone. To go on with that paper, put the folder back from git (`git checkout "
+                      f"{commits[-1][:12]} -- {Path(rel).parent.as_posix()}`). To start a new paper, tell "
+                      "the agent; the writer records your word (`sf.py manuscript start-again --told-by <your name> --in-words \"<what you said>\"`), "
+                      "and the versions before it are no longer read as yours. Nothing is deleted from git's history either way. Nothing was written")
+
+
+def manuscript_start_again(study: Study, a) -> None:
+    """The scientist's word that the paper starts again, told to the agent and recorded in their words as the first event of the new
+    manuscript log, with the commit the repository stood at: git's versions of draft.md up to that commit are the earlier paper's, kept in
+    git's history, and are not read as the scientist's for the new paper. The earlier paper's folder is deleted in git first, by a person."""
+    out, m, model = manuscript_of(study, a)
+    told_by, in_words = told_words(a)
+    if not told_by:
+        raise Refused("starting the paper again is the scientist's word, told to the agent: give it with --told-by and --in-words")
+    if m.events():
+        raise Refused(f"the paper's folder {out} still holds its manuscript log: to start again, delete the folder in git (`git rm -r "
+                      f"{out.name}` in its parent, and commit; git's history keeps every version), then record the scientist's word. Nothing was written")
+    root, rel, commits = draft_in_git(out)
+    if not commits:
+        raise Refused("git holds no earlier version of this paper's draft, so there is nothing to start again from: draft it (`sf.py paper-draft`). "
+                      "Nothing was written")
+    head = git("-C", str(root), "rev-parse", "HEAD")
+    m.append(a.by, model, STARTED_AGAIN, {"told_by": told_by, "said": in_words, "standing": TOLD, "after_commit": head.stdout.strip(),
+                                          "earlier_versions": len(commits), "last_earlier": commits[-1], "draft": rel})
+    print(f"the paper starts again, as {told_by} told the agent (standing: {TOLD}). The {len(commits)} earlier version(s) of {rel} stay in git's "
+          f"history and are not read as yours for this paper. Next: `sf.py paper-draft --study {study.d} --by agent:writer --model <your model>`.")
+
+
 def sync_your_versions(study: Study, out: Path, m: Manuscript, by: str, model) -> list:
     """Your versions of draft.md, found in git: each commit whose draft is no version the log knows is recorded as yours, with git's
     author, committer, time and whether the commit is signed, and kept in versions/. Refused while draft.md holds an edit git does not,
@@ -1862,7 +1922,12 @@ def sync_your_versions(study: Study, out: Path, m: Manuscript, by: str, model) -
         return []
     root = Path(top.stdout.strip())
     rel = draft.resolve().relative_to(root.resolve()).as_posix()
-    got = git("-C", str(root), "log", "--reverse", "--format=%H%x09%an%x09%aI%x09%cn%x09%G?", "--", rel)
+    again = m.last(STARTED_AGAIN)  # factory version 0.60.1: a paper started again reads only the commits after the scientist's word
+    since = [f"{again['data']['after_commit']}..HEAD"] if again and again["data"].get("after_commit") else []
+    got = git("-C", str(root), "log", "--reverse", "--format=%H%x09%an%x09%aI%x09%cn%x09%G?", *since, "--", rel)
+    if since and (got is None or got.returncode != 0):
+        raise Refused(f"the paper was started again after commit {since[0][:12]}, which git no longer holds (a history rewritten): the tool cannot "
+                      "tell your versions from the earlier paper's. Nothing was recorded")
     found = []
     for line in (got.stdout.splitlines() if got is not None and got.returncode == 0 else []):
         commit, author, at, committer, signed = (line.split("\t") + ["", "", "", ""])[:5]
@@ -2341,12 +2406,12 @@ def manuscript_check_log(study: Study, a) -> None:
 def cmd_manuscript(study: Study, a) -> None:
     {"place": manuscript_place, "figures": manuscript_figures, "draw": manuscript_draw, "check-citations": manuscript_check_citations,
      "revise": manuscript_revise, "respond": manuscript_respond, "check-log": manuscript_check_log, "stands": manuscript_stands,
-     "readings": lambda s, x: manuscript_readings(s, x)}[a.what](study, a)  # readings: tools/parts/sf/routine.py, which is read after this file
+     "readings": lambda s, x: manuscript_readings(s, x), "start-again": manuscript_start_again}[a.what](study, a)  # readings: tools/parts/sf/routine.py, which is read after this file
 
 
 def build_manuscript_parser(p, by_help: str, settings_set: tuple) -> None:
-    """`sf.py manuscript place|figures|draw|check-citations|revise|respond|readings|stands|check-log`, under the parser sf.py made for `manuscript`."""
-    msub = p.add_subparsers(dest="what", required=True, metavar="<place|figures|draw|check-citations|revise|respond|readings|stands|check-log>")
+    """`sf.py manuscript place|figures|draw|check-citations|revise|respond|readings|stands|start-again|check-log`, under the parser sf.py made for `manuscript`."""
+    msub = p.add_subparsers(dest="what", required=True, metavar="<place|figures|draw|check-citations|revise|respond|readings|stands|start-again|check-log>")
 
     def common_args(q, acts=True):
         q.add_argument("--study", required=True, help="the study directory")
@@ -2399,6 +2464,10 @@ def build_manuscript_parser(p, by_help: str, settings_set: tuple) -> None:
     common_args(q)
     q.add_argument("--section", required=True, help="Introduction or Discussion")
     told(q, "word that the section stands")
+    q = msub.add_parser("start-again", allow_abbrev=False, description="the scientist's word that the paper starts again (factory version 0.60.1), "
+                                                                       "recorded as they told the agent, after the earlier paper's folder was deleted in git")
+    common_args(q)
+    told(q, "word that the paper starts again")
     q = msub.add_parser("check-log", allow_abbrev=False, description="the manuscript log checked: every line chained by hash")
     common_args(q, acts=False)
 

@@ -493,9 +493,34 @@ NOTEBOOK_MARIMO = "marimo==0.26.0"
 REGISTERED_FILE = "registered.py"  # the notebook's helper beside it: the rerun, out of the scientist's way (factory version 0.49.1)
 
 
-def registered_command(study: Study, plan: dict, ev: list) -> tuple:
+def studies_top(study: Study) -> Path:
+    """The folder that holds the studies' folder: the repository's top when the studies are in `studies/` (as beside_the_studies has it)."""
+    return beside_the_studies(study, "x").parent.parent
+
+
+def notebook_input(study: Study, folder: Path, logged) -> Path:
+    """A file a notebook variation logged as its input (factory version 0.60.1): by its path from the notebook's folder, as the helper
+    writes it now; or by an absolute path, as an older helper wrote it. An absolute path that is not there, and that names a place inside
+    the studies' or the notebooks' folder of this study, is read in this repository instead (a copy of the repository, or a clone); its
+    checksum is still held to the logged one."""
+    p = Path(str(logged or ""))
+    if not p.is_absolute():
+        return Path(os.path.normpath(folder / p))
+    if p.exists():
+        return p
+    parts, name = p.parts, study.d.name
+    for i in range(len(parts) - 2, -1, -1):
+        if parts[i] in ("studies", "notebooks") and parts[i + 1] == name:
+            here = (study.d if parts[i] == "studies" else folder).joinpath(*parts[i + 2:])
+            if here.exists():
+                return here
+    return p
+
+
+def registered_command(study: Study, plan: dict, ev: list, top: Path | None = None) -> tuple:
     """(the command of the last unblinding as the notebook runs it, with @STUDY@ and @PYTHON@ for the copy and the interpreter; that
-    unblinding's event)."""
+    unblinding's event). With `top` (factory version 0.60.1), a path inside the repository is written from @TOP@, the repository's top
+    as the helper finds it, so that the notebook works wherever the repository is copied."""
     fin = [e for e in ev if e["kind"] == "unblinding.finished" and e["data"].get("exit") == 0]
     if not fin:
         raise Refused("the notebook exists only after the held-out data is unblinded and the registered analysis has run on it; it has not")
@@ -506,7 +531,10 @@ def registered_command(study: Study, plan: dict, ev: list) -> tuple:
         if i == 0 and str(w) == "{python}":
             argv.append("@PYTHON@")
             continue
-        argv.append(study.expand(w, plan, study_dir=Path("@STUDY@"), seed=seed))
+        word = study.expand(w, plan, study_dir=Path("@STUDY@"), seed=seed)
+        if top is not None:
+            word = re.sub(re.escape(str(top)) + r"(?=/|$)", "@TOP@", word)
+        argv.append(word)
     return argv, fin[-1]
 
 
@@ -576,8 +604,9 @@ import shutil
 import subprocess
 from pathlib import Path
 
-STUDY = Path(@STUDY_DIR@)  # read, never written
 HERE = Path(__file__).resolve().parent
+STUDY = @STUDY_DIR@  # read, never written; by its path from this folder, so a copy of the repository works (factory version 0.60.1)
+TOP = @TOP_DIR@  # the repository's top, or None when this folder is outside it
 COMMAND = @COMMAND@
 DATA, DATA_SHA = @DATA@, @DATA_SHA@
 OUTPUT_RECORD = @OUTPUT_RECORD@
@@ -610,7 +639,7 @@ def rerun(in_notebook: bool = True) -> dict:
     shutil.copytree(STUDY, copy, ignore=lambda folder, names: [n for n in names if n in NOT_COPIED])
     seen = hashlib.sha256((copy / DATA).read_bytes()).hexdigest() if (copy / DATA).is_file() else None
     (copy / OUTPUT_RECORD).unlink(missing_ok=True)
-    argv = [w.replace("@STUDY@", str(copy)) for w in COMMAND]
+    argv = [w.replace("@STUDY@", str(copy)).replace("@TOP@", str(TOP)) for w in COMMAND]
     if argv[0] == "@PYTHON@":
         argv = ["uv", "run", "--no-config", "--script"] + argv[1:]
     env = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip())}
@@ -666,7 +695,9 @@ def log_variation(label: str, values: dict, note: str = "", figure: str | None =
             f = (HERE / str(x)).resolve() if not Path(str(x)).is_absolute() else Path(str(x)).resolve()
             if not f.is_file():
                 raise SystemExit(f"the input {x} is not a file")
-            line["inputs"].append({"path": str(f), "sha256": hashlib.sha256(f.read_bytes()).hexdigest()})
+            # inside the repository, by its path from this folder, so the log holds in a copy too (factory version 0.60.1)
+            at = os.path.relpath(f, HERE) if TOP is not None and f.is_relative_to(TOP) else str(f)
+            line["inputs"].append({"path": at, "sha256": hashlib.sha256(f.read_bytes()).hexdigest()})
     caller = Path(inspect.stack()[1].filename).resolve()
     code = caller if caller.is_file() and caller.is_relative_to(HERE) else next(iter(sorted(HERE.glob("*-notebook.py"))), None)
     if code is not None:
@@ -730,6 +761,104 @@ def notebook_dependencies(study: Study, plan: dict, fin: dict) -> list:
     return list(dict.fromkeys(deps))
 
 
+# factory version 0.60.1: the rebuild keeps the scientist's cells. A notebook is read as its header (up to `app = marimo.App(...)`), its
+# cells (each from a line that begins `@app.` or `with app.setup` to the next) and its tail (`if __name__ == "__main__":`); the tool's three
+# cells are known by what they do, every other cell is the scientist's and stays where it stood.
+TOOL_CELLS = (("reproduce", "run = registered.rerun(in_notebook="), ("not registered", "## Not registered\n"),
+              ("the output record", 'output_record = run["output_record"]  # the reproduced output record'))
+CELL_START = re.compile(r"^(?:@app\.|with app\.setup\b)")
+TAIL_START = re.compile(r"^if __name__ == ")
+
+
+def notebook_parts(text: str) -> tuple | None:
+    """(the header, the cells as texts, the tail) of a marimo notebook, or None when it is not one the tool can read."""
+    lines = text.splitlines()
+    at = next((i for i, ln in enumerate(lines) if re.match(r"^app = marimo\.App\(", ln)), None)
+    if at is None:
+        return None
+    cells, cur, tail = [], [], None
+    for i, ln in enumerate(lines[at + 1:], at + 1):
+        if TAIL_START.match(ln):
+            tail = "\n".join(lines[i:])
+            break
+        if CELL_START.match(ln) and (cur and not all(x.startswith("@") for x in cur if x.strip())):
+            cells.append("\n".join(cur))
+            cur = []
+        cur.append(ln)
+    if "\n".join(cur).strip():
+        cells.append("\n".join(cur))
+    return "\n".join(lines[:at + 1]), [c.strip("\n") for c in cells if c.strip()], tail
+
+
+def tool_cell(cell: str) -> str | None:
+    return next((k for k, sign in TOOL_CELLS if sign in cell), None)
+
+
+def package_name(dep: str) -> str:
+    m = re.match(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)", str(dep))
+    return re.sub(r"[-_.]+", "-", m.group(1)).lower() if m else str(dep).strip().lower()
+
+
+def header_dependencies(text: str) -> list:
+    with contextlib.suppress(Exception):
+        return [str(d) for d in (sandbox.inline_metadata(text) or {}).get("dependencies") or [] if isinstance(d, str)]
+    return []
+
+
+def cell_in_words(cell: str) -> str:
+    """A cell of the scientist's, named by its first comment or its first line of code."""
+    body = [ln.strip() for ln in cell.splitlines() if ln.strip() and not ln.startswith(("@", "def ", "with app.setup"))]
+    first = next((ln.lstrip("# ").strip() for ln in body if ln.startswith("#")), None) or (body[0] if body else "an empty cell")
+    return first if len(first) <= 80 else first[:77] + "..."
+
+
+def merged_notebook(old: str, new: str, built_cells: set) -> tuple:
+    """(the notebook to write, the scientist's cells kept, in words, the tool's cells whose text changed): the new notebook's header, its
+    cells and its tail, with every cell of the old one that is not the tool's kept in its place, and the packages the old header listed
+    beside the new header's. Refused when a cell of the tool's was changed after a build that recorded its cells, so that nothing of the
+    scientist's is overwritten."""
+    was, now = notebook_parts(old), notebook_parts(new)
+    if was is None:
+        raise Refused("the notebook beside the study is not one the tool can read (no line `app = marimo.App()`), so it is not rebuilt over: "
+                      "move it aside, then build again. Nothing was written")
+    head, cells, tail = now
+    fresh = {tool_cell(c): c for c in cells}
+    changed = [k for k, c in ((tool_cell(c), c) for c in was[1]) if k and norm(c) != norm(fresh.get(k, ""))]
+    edited = [k for k in changed if built_cells and sha_text(norm(next(c for c in was[1] if tool_cell(c) == k))) not in built_cells]
+    if edited:
+        raise Refused(f"you changed the tool's cell \"{edited[0]}\" in the notebook, and the rebuild writes that cell afresh: move what you changed "
+                      "into a cell of your own (the rebuild keeps every cell of yours, in place), and put the tool's cell back as it was (git "
+                      "checkout), then build again. Nothing was written")
+    out, kept, placed = [], [], set()
+    for c in was[1]:
+        k = tool_cell(c)
+        if k and k in fresh and k not in placed:
+            out.append(fresh[k])
+            placed.add(k)
+        else:  # the scientist's, or a second copy of a tool's cell, which is theirs too
+            out.append(c)
+            kept.append(cell_in_words(c))
+    for i, (k, _sign) in enumerate(TOOL_CELLS):  # a cell of the tool's the old notebook lacks goes after the one before it
+        if k not in placed and k in fresh:
+            before = [n for n, c in enumerate(out) if tool_cell(c) in [x for x, _ in TOOL_CELLS[:i]]]
+            out.insert(before[-1] + 1 if before else 0, fresh[k])
+            placed.add(k)
+    deps = header_dependencies(new)
+    extra = [d for d in header_dependencies(old) if package_name(d) not in {package_name(x) for x in deps}]
+    if extra:
+        head = head.replace(f"# dependencies = {json.dumps(deps)}", f"# dependencies = {json.dumps(deps + extra)}", 1)
+    return head + "\n\n\n" + "\n\n\n".join(out) + "\n\n\n" + (tail or now[2] or "").rstrip("\n") + "\n", kept, changed
+
+
+def built_tool_cells(log: Path) -> set:
+    """Each text of a tool's cell a build recorded in runs.jsonl (factory version 0.60.1), by checksum."""
+    got = set()
+    for ln in (log.read_text(errors="replace").splitlines() if log.is_file() else []):
+        with contextlib.suppress(ValueError, AttributeError):
+            got |= set(json.loads(ln).get("tool_cells") or [])
+    return got
+
+
 def cmd_notebook(study: Study, a) -> None:
     """Build a marimo notebook outside the study, after the unblinding: its first cell reruns the registered analysis on the output
     record's inputs and stops if the number differs; then a section headed "not registered". It writes nothing into the study."""
@@ -738,34 +867,47 @@ def cmd_notebook(study: Study, a) -> None:
     plan = study.plan()
     if not page_needed(plan):
         raise Refused("this study's plan has no headline, so the notebook has no registered number to rerun and check")
-    argv, fin = registered_command(study, plan, ev)
+    out = Path(a.out).resolve() if getattr(a, "out", None) else beside_the_studies(study, "notebooks")
+    top = studies_top(study).resolve()
+    inside = out.is_relative_to(top) and study.d.resolve().is_relative_to(top)
+    argv, fin = registered_command(study, plan, ev, top if inside else None)
     h = headline_of(plan)
     hv = unblinding_headline(study, plan, [fin])
     if not hv:
         raise Refused("the output record of the unblinding does not carry the plan's headline, so there is no registered number to check")
-    out = Path(a.out).resolve() if getattr(a, "out", None) else beside_the_studies(study, "notebooks")
     if out == study.d or out.is_relative_to(study.d):
         raise Refused("the notebook never goes into the study: name a folder outside it")
     study.check_writer(a.by)
     folder_to_write(out, "notebook")
     name = f"{study.d.name.lower()}-notebook.py"
     fill = {"@DEPENDENCIES@": json.dumps(notebook_dependencies(study, plan, fin)), "@ID@": plan["study"], "@NAME@": name, "@STEM@": name[:-3],
-            "@STUDY_DIR@": repr(str(study.d)), "@COMMAND@": repr(argv), "@DATA@": repr(fin["data"]["data"]),
+            "@STUDY_DIR@": (f"(HERE / {os.path.relpath(study.d.resolve(), out)!r}).resolve()" if inside else f"Path({str(study.d)!r})"),
+            "@TOP_DIR@": f"(HERE / {os.path.relpath(top, out)!r}).resolve()" if inside else "None", "@COMMAND@": repr(argv), "@DATA@": repr(fin["data"]["data"]),
             "@DATA_SHA@": repr(fin["data"]["data_sha"]), "@OUTPUT_RECORD@": repr(fin["data"]["output_record"]),
             "@FIELDS@": repr({"estimate": h["estimate"], "low": h["low"], "high": h["high"]}),
             "@REGISTERED@": repr({"estimate": hv["value"], "low": hv["low"], "high": hv["high"]}),
             "@NOT_COPIED@": repr(list(NOT_INTO_A_COPY)), "@UNITS@": repr(hv["units"]), "@LEVEL@": repr(hv["level"] * 100),
             "@DECIMALS@": repr(headline_decimals(hv))}
+    texts = {}
     for target, template in ((name, NOTEBOOK), (REGISTERED_FILE, REGISTERED_HELPER)):
         text = template
         for k, v in fill.items():
             text = text.replace(k, v)
+        texts[target] = text
+    kept, changed = [], []
+    if (out / name).is_file():  # factory version 0.60.1: built again, the scientist's cells kept in place
+        texts[name], kept, changed = merged_notebook((out / name).read_text(errors="replace"), texts[name], built_tool_cells(out / "runs.jsonl"))
+    for target, text in texts.items():
         (out / target).write_text(text)
     before = (out / "runs.jsonl").read_text().splitlines() if (out / "runs.jsonl").is_file() else []
+    cells = [sha_text(norm(c)) for c in (notebook_parts(texts[name]) or ("", [], ""))[1] if tool_cell(c)]
     with (out / "runs.jsonl").open("a") as log:
         log.write(json.dumps({"at": now(), "kind": "built", "prev": sha_text(before[-1]) if before else "genesis", "by": a.by, "model": study.model, "study": study.d.name,
                               "log_head": f"{ev[-1]['seq']}:{ev[-1]['hash']}", "notebook_sha": sha_file(out / name),
-                              "helper_sha": sha_file(out / REGISTERED_FILE)}, sort_keys=True) + "\n")
+                              "helper_sha": sha_file(out / REGISTERED_FILE), "tool_cells": cells, "kept": len(kept)}, sort_keys=True) + "\n")
+    if kept or changed:
+        print(f"built again: kept {len(kept)} cell(s) of yours, each where it stood" + (": " + "; ".join(f"\"{k}\"" for k in kept) if kept else "")
+              + (f". The tool's cell(s) {', '.join(changed)} written as this version writes them" if changed else "") + ".")
     print(f"notebook written: {out / name}, outside the study. Its first cell reproduces the registered result and stops if the number "
           f"differs; below it, a section headed \"not registered\". Open it with `uv run marimo edit {out / name}`; for Jupyter, "
           f"`uv run marimo export ipynb {out / name} -o {out / name[:-3]}.ipynb`. Its runs are logged in {out / 'runs.jsonl'}.")

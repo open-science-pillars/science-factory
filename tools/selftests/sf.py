@@ -3691,6 +3691,19 @@ def selftest() -> int:
                 fn(Path(t).resolve(), check)
             except Exception as e:  # noqa: BLE001
                 check(f"0.60 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+    for fn in globals().get("ROUND_0601", ()):  # factory version 0.60.1: three faults left from earlier rounds
+        kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                fn(Path(t).resolve(), check)
+            except Exception as e:  # noqa: BLE001
+                check(f"0.60.1 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+            finally:
+                if kept_home is None:
+                    os.environ.pop("SCIENCE_FACTORY_HOME", None)
+                else:
+                    os.environ["SCIENCE_FACTORY_HOME"] = kept_home
+                SETTINGS_CLI[:] = []
     for fn in globals().get("ROUND_052", ()):  # factory version 0.52.0: settings in layers
         kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -10659,3 +10672,161 @@ def _selftest_060_texts(tmp: Path, check) -> None:
 
 
 ROUND_060 = (_selftest_060_plan, _selftest_060_table, _selftest_060_page, _selftest_060_top, _selftest_060_texts)
+
+
+# ---- factory version 0.60.1: three faults left from earlier rounds --------------------------------------------------------------------
+MADE_FROM_THE_STUDY = ("import json, pathlib, sys\nsys.dont_write_bytecode = True\nimport registered\nHERE = pathlib.Path(__file__).resolve().parent\n"
+                       "toy = registered.STUDY / 'toy.py'\nn = len(toy.read_text().splitlines())\n"
+                       "(HERE / 'rec.json').write_text(json.dumps({'lines': n}))\n"
+                       "registered.log_variation('the lines of the method', {'lines': n}, record='rec.json', inputs=[str(toy)])\n")
+
+
+def _uv_script(f: Path) -> subprocess.CompletedProcess:
+    env = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip()) and not k.startswith("SF_")}
+    return subprocess.run(["uv", "run", "--no-config", "--no-project", str(f)], cwd=f.parent, capture_output=True, text=True, env=env,
+                          stdin=subprocess.DEVNULL, timeout=600)
+
+
+def _selftest_0601_copied(tmp: Path, check) -> None:
+    """0.60.1, fault 1: a study repository works wherever it is copied. The notebook's helper names the study by its path from the notebook,
+    a variation's inputs inside the repository are logged by their path from the notebook, an old log's absolute paths are found again
+    in the copy when read, and the rebuild repairs a helper that names an old place."""
+    if not shutil.which("uv"):
+        return
+    study = _fresh(tmp / "a" / "studies", "STUDY-CP")
+    _to_registration(study, by="human:throwaway-placeholder")
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
+    cmd_notebook(study, A(by="agent:analyst"))
+    nb = tmp / "a" / "notebooks" / "STUDY-CP"
+    (nb / "made.py").write_text(MADE_FROM_THE_STUDY)
+    ran = _uv_script(nb / "made.py")
+    helper = (nb / "registered.py").read_text()
+    line = json.loads((nb / "runs.jsonl").read_text().splitlines()[-1])
+    check("0.60.1 copied: the helper names the study by its path from the notebook, and a variation's input inside the repository is "
+          "logged by its path from the notebook" + (f" (exit {ran.returncode}: {ran.stderr[-300:]})" if ran.returncode else ""),
+          ran.returncode == 0 and str(tmp / "a") not in helper and line.get("inputs") == [{"path": "../../studies/STUDY-CP/toy.py",
+                                                                                          "sha256": sha_file(study.d / "toy.py")}])
+    shutil.copytree(tmp / "a", tmp / "b")
+    shutil.move(str(tmp / "a"), str(tmp / "gone"))  # the old place is no longer there
+    there = Study(tmp / "b" / "studies" / "STUDY-CP")
+    nb2 = tmp / "b" / "notebooks" / "STUDY-CP"
+    ran = _uv_script(nb2 / "made.py")
+    said = _refusal(lambda: notebook_variation(there, "the lines of the method"))
+    check("0.60.1 copied: in the copy the variation runs again, and the tool runs its code again and draws on its record"
+          + (f" (exit {ran.returncode}: {ran.stderr[-300:]}; said: {said[:300]})" if ran.returncode or said else ""),
+          ran.returncode == 0 and not said)
+    ran = subprocess.run(["uv", "run", "--no-config", "--script", str(nb2 / "study-cp-notebook.py")], cwd=nb2, capture_output=True, text=True,
+                         stdin=subprocess.DEVNULL, timeout=600, env={k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip()) and not k.startswith("SF_")})
+    check("0.60.1 copied: the copy's notebook reproduces the registered result from the copy" + (f" (exit {ran.returncode}: {(ran.stdout + ran.stderr)[-300:]})" if ran.returncode else ""),
+          ran.returncode == 0 and "Reproduced:" in ran.stdout)
+    lines = (nb2 / "runs.jsonl").read_text().splitlines()
+    old = next(json.loads(x) for x in reversed(lines) if json.loads(x).get("kind") == "variation")
+    old["inputs"] = [{"path": str(tmp / "a" / "studies" / "STUDY-CP" / "toy.py"), "sha256": sha_file(there.d / "toy.py")}]
+    old["label"] = "an old line"
+    old["prev"] = sha_text(lines[-1])
+    (nb2 / "runs.jsonl").write_text("\n".join(lines + [json.dumps(old, sort_keys=True)]) + "\n")
+    said = _refusal(lambda: notebook_variation(there, "an old line"))
+    check("0.60.1 copied: an input an older helper logged by its absolute path in the old place is found in the copy when read" + (f" (said: {said[:300]})" if said else ""),
+          not said)
+    (nb2 / "registered.py").write_text(re.sub(r"(?m)^STUDY = .*$", f"STUDY = Path({str(tmp / 'a' / 'studies' / 'STUDY-CP')!r})  # read, never written",
+                                              (nb2 / "registered.py").read_text()))
+    broken = _uv_script(nb2 / "made.py")
+    cmd_notebook(there, A(by="agent:analyst"))
+    ran = _uv_script(nb2 / "made.py")
+    check("0.60.1 copied: a helper an older build wrote with the old place's path fails in the copy, and the rebuild repairs it"
+          + (f" (exit {ran.returncode}: {ran.stderr[-300:]})" if ran.returncode else ""),
+          broken.returncode != 0 and ran.returncode == 0 and str(tmp / "a") not in (nb2 / "registered.py").read_text())
+
+
+SCIENTIST_CELL = ('@app.cell\ndef _(mo, output_record):\n    # my variation: the estimate doubled\n    doubled = 2 * output_record["gain"]["estimate"]\n'
+                  '    mo.md(f"doubled: {doubled}")\n    return (doubled,)\n')
+SCIENTIST_NOTE = '@app.cell\ndef _(mo):\n    mo.md("A note of mine between the tool\'s cells.")\n    return\n'
+
+
+def _selftest_0601_rebuild(tmp: Path, check) -> None:
+    """0.60.1, fault 2: `sf.py notebook` again keeps every cell the scientist added, in place, and the packages they added to the header,
+    and says which cells it kept; a cell of the tool's that they changed is never overwritten in silence."""
+    study = _fresh(tmp / "studies", "STUDY-RB")
+    _to_registration(study, by="human:throwaway-placeholder")
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
+    cmd_notebook(study, A(by="agent:analyst"))
+    nb = tmp / "notebooks" / "STUDY-RB" / "study-rb-notebook.py"
+    text = nb.read_text()
+    text = text.replace('dependencies = ["marimo', 'dependencies = ["numpy", "marimo')
+    text = text.replace("\n\n@app.cell\ndef _(mo, registered, run):", "\n\n" + SCIENTIST_NOTE + "\n\n@app.cell\ndef _(mo, registered, run):")
+    text = text.replace('\n\nif __name__ == "__main__":', "\n\n" + SCIENTIST_CELL + '\n\nif __name__ == "__main__":')
+    nb.write_text(text)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        said = _refusal(cmd_notebook, study, A(by="agent:analyst"))
+    got = nb.read_text()
+    check("0.60.1 rebuild: the scientist's cells stay, each in its place among the tool's, and the header keeps the package they added"
+          + (f" (said: {said})" if said else ""),
+          not said and SCIENTIST_CELL.strip() in got and SCIENTIST_NOTE.strip() in got
+          and got.index("## Not registered") < got.index("A note of mine") < got.index("registered.table(") < got.index("my variation")
+          < got.index('if __name__ == "__main__":') and '"numpy"' in got.split("# ///")[1] and got.count("registered.rerun(") == 1)
+    check("0.60.1 rebuild: it says which cells of the scientist's it kept", "kept 2 cell(s) of yours" in out.getvalue()
+          and "my variation: the estimate doubled" in out.getvalue())
+    with contextlib.suppress(SyntaxError):
+        ast.parse(got)
+        check("0.60.1 rebuild: the notebook it writes is Python", True)
+    nb.write_text(got.replace("mo.stop(not run[\"same\"]", "mo.stop(False and not run[\"same\"]"))
+    before = nb.read_text()
+    said = _refusal(cmd_notebook, study, A(by="agent:analyst"))
+    check("0.60.1 rebuild: a cell of the tool's the scientist changed is not overwritten: refused, in words, and nothing is written",
+          "you changed the tool's cell" in said and nb.read_text() == before)
+
+
+def _selftest_0601_start_again(tmp: Path, check) -> None:
+    """0.60.1, fault 3: a paper starts again on the scientist's word, told to the agent; the versions git holds from before it are not read as
+    theirs for the new paper, nothing is deleted from history, and a paper folder found gone is said, with what to do."""
+    study, out = _writer_study(tmp, git_repo=True)
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v1", PAPER_WORDS_GOOD)))
+    _git_commit(tmp, "The Writer Agent")
+    (out / "draft.md").write_text((out / "draft.md").read_text().replace("One synthetic year cannot say whether the toy method helps.",
+                                                                         "One synthetic year cannot say much at all about the toy method."))
+    _git_commit(tmp, "Ada Scientist")
+    said = said or _refusal(manuscript_revise, study, A(by="agent:writer"))
+    early = _refusal(manuscript_start_again, study, A(by="agent:writer", told_by="Ada Scientist", in_words="Start the paper again from nothing please."))
+    check("0.60.1 start again: while the paper's folder holds its manuscript log, starting again is refused, and says to delete the folder in git"
+          + (f" (first: {said})" if said else ""), not said and "delete the folder" in early)
+    shutil.rmtree(out)
+    _git_commit(tmp, "Ada Scientist")
+    gone = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True))
+    check("0.60.1 start again: a paper folder found gone, with versions of its draft in git, is said, with both ways on: put it back, or start again "
+          "on the scientist's word", "was here before" in gone and "git checkout" in gone and "manuscript start-again" in gone and not out.exists())
+    check("0.60.1 start again: the steer is the scientist's word told to the agent, never typed as a person",
+          "`--told-by`" in _refusal(manuscript_start_again, study, A(by="human:throwaway-placeholder", told_by="Ada Scientist", in_words="Start the paper again please."))
+          or "agent" in _refusal(manuscript_start_again, study, A(by="human:throwaway-placeholder", told_by="Ada Scientist", in_words="Start the paper again please.")))
+    said = _refusal(manuscript_start_again, study, A(by="agent:writer", told_by="Ada Scientist", in_words="Start the paper again from nothing please."))
+    e = Manuscript(out).last("started.again") or {}
+    check("0.60.1 start again: recorded in the new manuscript log in the scientist's words, with the commit before which git's versions are the "
+          "earlier paper's" + (f" (said: {said})" if said else ""),
+          not said and e.get("data", {}).get("told_by") == "Ada Scientist" and e["data"].get("said") == "Start the paper again from nothing please."
+          and e["data"].get("standing") == TOLD and len(e["data"].get("after_commit") or "") == 40 and e["data"].get("earlier_versions") == 2)
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True))
+    _git_commit(tmp, "The Writer Agent")
+    said = said or _refusal(manuscript_revise, study, A(by="agent:writer"))
+    yours = [x for x in Manuscript(out).events() if x["kind"] == "version.yours"]
+    check("0.60.1 start again: the new paper's skeleton is written and none of the earlier paper's versions is read as the scientist's" + (f" (said: {said[:300]})" if said else ""),
+          not said and not yours)
+    (out / "draft.md").write_text((out / "draft.md").read_text() + "\nA line of mine in the new paper.\n")
+    _git_commit(tmp, "Ada Scientist")
+    said = _refusal(manuscript_revise, study, A(by="agent:writer"))
+    yours = [x for x in Manuscript(out).events() if x["kind"] == "version.yours"]
+    history = subprocess.run(["git", "-C", str(tmp), "log", "--format=%H", "--", "paper-drafts/STUDY-PD/draft.md"], capture_output=True, text=True).stdout.split()
+    check("0.60.1 start again: the scientist's edit to the new paper is theirs, and git's history still holds every earlier version" + (f" (said: {said[:300]})" if said else ""),
+          not said and len(yours) == 1 and yours[0]["data"]["author"] == "Ada Scientist" and len(history) >= 5)
+
+
+def _selftest_0601_texts(tmp: Path, check) -> None:
+    """The texts of 0.60.1: in the pages a scientist reads, the copy, the rebuild and starting a paper again are said."""
+    def text(rel: str) -> str:
+        return " ".join((FACTORY.parent / rel).read_text().split())
+    writer = text("docs/WRITER.md")
+    check("0.60.1 texts: the writer's page says how a paper starts again", "manuscript start-again" in writer)
+    check("0.60.1 texts: the scientists' page says the notebook keeps their cells and a copied repository works",
+          "keeps the cells you added" in text("docs/FOR-SCIENTISTS.md") and "copied" in text("docs/FOR-SCIENTISTS.md"))
+
+
+ROUND_0601 = (_selftest_0601_copied, _selftest_0601_rebuild, _selftest_0601_start_again, _selftest_0601_texts)

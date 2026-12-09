@@ -2634,6 +2634,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     if held:
         raise Refused("the study's library does not hold up: " + "; ".join(held) + ". Nothing was written")
     m = Manuscript(out)
+    earlier_paper_gone(out, m)  # factory version 0.60.1: a paper folder found gone is said, with what to do
     if m.versions():
         sync_your_versions(study, out, m, by, study.model)
     yours_exist = any(e["kind"] == "version.yours" for e in m.versions())
