@@ -3717,6 +3717,19 @@ def selftest() -> int:
                 else:
                     os.environ["SCIENCE_FACTORY_HOME"] = kept_home
                 SETTINGS_CLI[:] = []
+    for fn in globals().get("ROUND_062", ()):  # factory version 0.62.0: the forecast design
+        kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                fn(Path(t).resolve(), check)
+            except Exception as e:  # noqa: BLE001
+                check(f"0.62 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+            finally:
+                if kept_home is None:
+                    os.environ.pop("SCIENCE_FACTORY_HOME", None)
+                else:
+                    os.environ["SCIENCE_FACTORY_HOME"] = kept_home
+                SETTINGS_CLI[:] = []
     for fn in globals().get("ROUND_052", ()):  # factory version 0.52.0: settings in layers
         kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -11597,3 +11610,328 @@ def _selftest_061_review(tmp: Path, check) -> None:
 
 
 ROUND_061 += (_selftest_061_review,)
+
+
+# ---- factory version 0.62.0: the forecast design -----------------------------------------------------------------------------------
+# The factory's own design, factory/designs/forecast.yaml. The toy study forecasts the gain of 2031 (its held-out window): one prediction,
+# an estimate plan, the forecast's interval 0.98 to 1.10 and the baseline's 0.80 to 0.95 as the rivals `forecast` and `baseline`; the
+# toy's fetch gives 1.02 (interval 0.98 to 1.06). The day is moved only as every self-test moves it, by the global TODAY.
+FORECAST_RIVALS_FIXTURE = [{"id": "forecast", "says": "The gain of 2031 is as the issued forecast says.", "predicts": {"of": "e", "between": [0.98, 1.10]}},
+                           {"id": "baseline", "says": "The gain of 2031 is as persistence of the last year says.", "predicts": {"of": "e", "between": [0.80, 0.95]}}]
+FORECAST_PARTS = {"shape": "one prediction", "forecast_file": "{study}/forecast.yaml", "observed": "The gain of 2031, from the toy record.",
+                  "product_version": "The toy record version 1; a later version does not replace it.", "scoring_date": "2032-01-15",
+                  "score": "Whether the observed gain falls inside the forecast's interval, and inside the baseline's.",
+                  "baseline": "Persistence of the gain of the last year."}
+FORECAST_FILE = "issued: the gain of 2031\nvalue: 1.04\ninterval: [0.98, 1.10]\n"
+
+
+def _forecast_study(tmp: Path, name: str, parts=None, rivals=None, change=lambda p: None) -> Study:
+    study = _rivals_study(tmp, name, rivals=FORECAST_RIVALS_FIXTURE if rivals is None else rivals)
+    (study.d / "forecast.yaml").write_text(FORECAST_FILE)
+    plan = study.plan()
+    plan["code"] = plan["code"] + ["{study}/forecast.yaml"]
+    plan["design"] = "forecast"
+    plan["design_parts"] = copy_of(FORECAST_PARTS if parts is None else parts)
+    change(plan)
+    study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    return study
+
+
+def _check_plan_out(study: Study) -> str:
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        try:
+            cmd_check_plan(study, A(by="agent:analyst"))
+        except Refused as r:
+            print("REFUSED", r)
+    return buf.getvalue()
+
+
+def _selftest_062_plan(tmp: Path, check) -> None:
+    """The forecast (0.62.0), the plan check, none of it hanging on the day: the factory's design is known; the shape is one of two, and one
+    prediction is an estimate plan; the forecast file is inside the study, a file, and bound with the code; the scoring date is a day, after
+    every held-out window; one prediction names the rivals `forecast` and `baseline` with ranges of one estimate, and a set needs none;
+    check-plan notes a window already begun and a fetch or scoring script whose dependencies uv would resolve on the day it runs."""
+    def said(name, **k) -> str:
+        s = _forecast_study(tmp, name, **k)
+        return "; ".join(check_plan(s.plan(), s))
+    check("0.62 plan: the factory ships the forecast design, and a plan of it with its parts passes the plan check",
+          (FACTORY / "designs" / "forecast.yaml").is_file() and said("fc-ok") == "")
+    check("0.62 plan: a shape other than `one prediction` or `a set` is refused",
+          "`design_parts.shape`: `one prediction`" in said("fc-shape", parts=dict(FORECAST_PARTS, shape="a few")))
+    rule_plan = lambda p: (p.update(study_kind="confirmatory", rules=copy_of(PLAN["rules"])), p.pop("estimates"))  # noqa: E731
+    check("0.62 plan (review H1): one prediction in a confirmatory plan is refused, since no rule's verdict may say it beats its baseline; a set may be one",
+          "one prediction is a plan of `study_kind: estimate`" in said("fc-rule", change=rule_plan)
+          and "study_kind" not in said("fc-rule-set", rivals=False, parts=dict(FORECAST_PARTS, shape="a set"), change=rule_plan))
+    check("0.62 plan: a forecast file not bound with the code is refused, naming how to bind it",
+          "is not bound with the code: name it in `code` or in the held-out test's command" in said(
+              "fc-unbound", change=lambda p: p.update(code=["{study}/toy.py"])))
+    check("0.62 plan: a forecast file outside the study, or missing, is refused; `code` given as words is said as such (review L8)",
+          "a file inside the study" in said("fc-out", parts=dict(FORECAST_PARTS, forecast_file="../elsewhere.yaml"))
+          and "is not a file" in said("fc-none", parts=dict(FORECAST_PARTS, forecast_file="{study}/later.yaml"))
+          and "names a root" not in said("fc-code-words", change=lambda p: p.update(code="{study}/toy.py")))
+    check("0.62 plan: a scoring date on or before the end of a held-out window is refused, and one with a time of day (review L8)",
+          "`design_parts.scoring_date`: 2031-12-31 is not after the end of the window of `held-out` (2031-12-31)" in said(
+              "fc-date", parts=dict(FORECAST_PARTS, scoring_date="2031-12-31"))
+          and "with no time of day" in said("fc-time", change=lambda p: p["design_parts"].update(scoring_date=dt.datetime(2032, 1, 15, 9))))
+    s = _forecast_study(tmp, "fc-two-windows")
+    two = copy_of(s.plan())
+    two["tests"]["independent-site"] = dict(copy_of(two["tests"]["held-out"]), window={"start": "2031-06-01", "end": "2032-06-30"})
+    check("0.62 plan (review L7): the scoring date falls after every held-out window, the second test's too",
+          any("the window of `independent-site` (2032-06-30)" in q for q in forecast_plan_problems(two, s)))
+    check("0.62 plan: a refused part of the design left out is refused (the mechanism's rule, on the forecast's parts)",
+          "`design_parts.baseline`: missing" in said("fc-nobase", parts={k: v for k, v in FORECAST_PARTS.items() if k != "baseline"}))
+    check("0.62 plan: one prediction without the rivals `forecast` and `baseline` with ranges is refused; a set needs none",
+          "names the rivals `forecast` and `baseline`" in said("fc-norivals", rivals=False)
+          and "`baseline`" in said("fc-onerival", rivals=[FORECAST_RIVALS_FIXTURE[0]])
+          and said("fc-set", rivals=False, parts=dict(FORECAST_PARTS, shape="A set")) == "")
+    other = [FORECAST_RIVALS_FIXTURE[0], dict(FORECAST_RIVALS_FIXTURE[1], predicts={"of": "e2", "between": [-0.05, 0.05]})]
+    s2 = _forecast_study(tmp, "fc-two-estimates", rivals=other)
+    plan2 = s2.plan()
+    plan2["estimates"].append(copy_of(SLOPE))
+    check("0.62 plan (review L7): the forecast and its baseline of two different estimates are refused",
+          any("predict the same estimate" in q for q in forecast_plan_problems(plan2, s2)))
+    global TODAY
+    try:
+        TODAY = "2031-02-01"
+        out = _check_plan_out(_forecast_study(tmp, "fc-notes"))
+        check("0.62 plan: check-plan passes a plan whose window has begun, and notes that the registration will refuse it as a hindcast",
+              "the analysis plan is complete" in out and "the registration will refuse it as a hindcast" in out and "--kind later-period" in out)
+    finally:
+        TODAY = None
+    s = _forecast_study(tmp, "fc-uv")
+    for name, block in (("score.py", 'dependencies = ["numpy"]'), ("pinned.py", 'dependencies = ["numpy==2.1.3"]'), ("none.py", "dependencies = []"),
+                        ("dated.py", 'dependencies = ["numpy"]\n# [tool.uv]\n# exclude-newer = "2026-12-09"'), ("worded.py", 'dependencies = ["numpy"]')):
+        (s.d / name).write_text(f"# /// script\n# {block}\n# ///\n" + ("# exclude-newer is not set here\n" if name == "worded.py" else "")
+                                + "import json, sys\njson.dump({}, open(sys.argv[1], 'w'))\n")
+    uv = copy_of(s.plan())
+
+    def pins(fetch, command):
+        p = copy_of(uv)
+        p["tests"]["held-out"].update(fetch=["uv", "run", f"{{study}}/{fetch}", "{study}/data/held-out.json"],
+                                      command=["uv", "run", f"{{study}}/{command}", "{study}/output-records/held-out.json"])
+        return scoring_script_pins(s, p)
+    check("0.62 plan (review L3): an unpinned fetch or analysis run by `uv run` is named; pinned, dated, empty ones are not; a comment does not silence it",
+          pins("score.py", "pinned.py") == ["{study}/score.py"] and pins("pinned.py", "worded.py") == ["{study}/worded.py"]
+          and pins("pinned.py", "none.py") == [] and pins("dated.py", "pinned.py") == [])
+    p = copy_of(uv)
+    p["tests"]["held-out"]["command"] = ["uv", "run", "{study}/score.py", "{study}/output-records/held-out.json", "{study}/data/held-out.json"]
+    s.plan_path.write_text(yaml.safe_dump(p, sort_keys=False))
+    out = _check_plan_out(s)
+    check(f"0.62 plan (review L7): check-plan prints the note on a scoring script whose dependencies are not fixed in time ({out[-160:]})",
+          "`{study}/score.py` lists inline dependencies uv resolves when it runs" in out)
+
+
+def _selftest_062_register(tmp: Path, check) -> None:
+    """The forecast (0.62.0) at the registration, the moment of issue: a held-out window that has begun, today included, is refused as a
+    hindcast with the way on named and nothing recorded, and one that begins tomorrow is not; the request says by when to register, shows
+    the forecast file and what the page will judge against, and a request its window has overtaken fails its check; the registration binds
+    the shape, the scoring date and the day of issue; a second registration of a revised forecast is refused, naming the first issue."""
+    global TODAY
+    try:
+        TODAY = "2031-01-01"
+        s = _forecast_study(tmp, "fc-hind")
+        said = _tested_request(s)
+        check(f"0.62 register (review L7): a window that begins today is refused as a hindcast, in UTC, the way on named, the request not written ({said[:90]})",
+              "a hindcast is not a forecast: the window of `held-out` starts on 2031-01-01, on or before today (2031-01-01, in UTC)" in said
+              and "--kind later-period" in said and not (s.d / "registration-request").exists()
+              and "a hindcast is not a forecast" in _refusal(cmd_registration, s, A(by="human:tester", evidence=URL))
+              and not s.last("registration.recorded"))
+        TODAY = "2030-12-31"
+        check("0.62 register (review L7): the day before the window begins, the same plan is no hindcast", hindcast_words(s.plan()) is None)
+        TODAY = "2026-12-09"
+        s = _forecast_study(tmp, "fc-issue")
+        said = _tested_request(s)
+        ev = (s.d / "registration-request" / "EVIDENCE.md").read_text() if not said else ""
+        check(f"0.62 register: the request says the forecast is issued at the registration, scored after its date, and by when to register it ({said[:90]})",
+              "**The forecast is issued at this registration** (one prediction with its interval): `{study}/forecast.yaml`, bound with the code" in ev
+              and "It is scored on or after 2032-01-15; until then the study waits on the calendar" in ev
+              and "Register it before 2031-01-01: from that day it is a hindcast, and the registration is refused." in ev
+              and "One prediction cannot show skill" in ev and ev.count("a new study that cites this one") == 1)
+        check("0.62 register (review M3, L1): the request shows the forecast file and that the page judges the rivals, not the file; it names no day of issue",
+              "    interval: [0.98, 1.10]" in ev and "against the plan's rival `forecast` (0.98 to 1.1) and `baseline` (0.8 to 0.95), not against "
+              "this file: check that they say the same." in ev and "the forecast, issued on the day this plan is registered" in ev
+              and "issued at this registration on" not in ev)
+        TODAY = "2031-01-02"
+        late = request_problems(s, "registration", FACTORY)
+        check(f"0.62 register (review M5): a request its window has overtaken no longer stands: its check fails ({'; '.join(late)[:100]})",
+              any(q.startswith("the request is overtaken by its window: a hindcast is not a forecast") for q in late))
+        TODAY = "2026-12-12"
+        check("0.62 register: before the window the request stands", request_problems(s, "registration", FACTORY) == [])
+        cmd_registration(s, A(by="human:tester", evidence=URL))
+        reg = s.last("registration.recorded")
+        f = reg["data"].get("forecast") or {}
+        check("0.62 register: the registration binds the shape, the scoring date and the day of issue (the file with the code, once)",
+              f == {"file": "{study}/forecast.yaml", "shape": "one prediction", "scoring_date": "2032-01-15", "issued": "2026-12-12"}
+              and reg["data"]["code"]["{study}/forecast.yaml"] == sha_file(s.d / "forecast.yaml") and request_problems(s, "registration", FACTORY) == [])
+        (s.d / "forecast.yaml").write_text(FORECAST_FILE.replace("1.04", "1.01"))
+        cmd_test(s, A(what="simulation-study", by="agent:analyst"))
+        cmd_test(s, A(what="working-data", by="agent:analyst"))
+        again = _refusal(cmd_registration, s, A(by="human:tester", evidence=URL))
+        check(f"0.62 register (review M1): a revised forecast registered again in its study is refused, naming the first issue ({again[:140]})",
+              f"this forecast was issued on 2026-12-12 (log event {reg['seq']})" in again and "a new study, whose plan cites this one" in again
+              and len([e for e in s.events() if e["kind"] == "registration.recorded"]) == 1)
+        plain = _rivals_study(tmp, "fc-plain")
+        _to_registration(plain)
+        cmd_unblind(plain, A(test="held-out", by="agent:coordinating"))
+        check("0.62 register (removal 2): a plan of no design registers no forecast, is not held to the calendar, and its fact sheet has no forecast",
+              "forecast" not in plain.last("registration.recorded")["data"] and forecast_status(plain) == {}
+              and "forecast" not in paper_facts(plain, plain.plan(), plain.events())["results"])
+    finally:
+        TODAY = None
+
+
+def _selftest_062_wait(tmp: Path, check) -> None:
+    """The forecast (0.62.0) after the registration: status says it waits on the calendar, not on a person, and until when; the unblinding
+    before the scoring date is refused with nothing used up; a changed or deleted forecast file is refused as a revision, which is a new
+    study that cites this one; on the day itself the scoring goes through. (The waiting list's items are in tools/selftests/waiting.py.)"""
+    global TODAY
+    try:
+        TODAY = "2026-12-09"
+        s = _forecast_study(tmp, "FC-WAIT")
+        _to_registration(s)
+        st = stage_of(s, FACTORY)
+        words = " ".join(status_in_plain_words(st))
+        check(f"0.62 wait: status says the study waits on the calendar, not on a person, until the scoring date ({words[:160]})",
+              st.get("waits_on") == "the calendar" and st.get("waits_until") == "2032-01-15"
+              and "Waiting on the calendar, not on a person: the forecast issued on 2026-12-09 is scored on or after 2032-01-15" in words)
+        said = _refusal(cmd_unblind, s, A(test="held-out", by="agent:coordinating"))
+        check(f"0.62 wait: the unblinding before the scoring date is refused, nothing unblinded or used up ({said[:120]})",
+              "the forecast is not scored yet, waiting on the calendar" in said and "the unblinding is not used up" in said
+              and not any(e["kind"] == "unblinding.started" for e in s.events()))
+        (s.d / "forecast.yaml").write_text(FORECAST_FILE.replace("1.04", "1.00"))
+        TODAY = "2032-02-01"
+        said = _refusal(cmd_unblind, s, A(test="held-out", by="agent:coordinating"))
+        st = stage_of(s, FACTORY)
+        check(f"0.62 wait: a forecast file changed after its issue is refused as a revision, a new study that cites this one ({said[:140]})",
+              "is not the one issued at the registration of FC-WAIT on 2026-12-09" in said and "a new study, whose plan cites this one" in said
+              and "not used up" in said and "a new study, whose plan cites this one" in str(st.get("forecast_changed")))
+        (s.d / "forecast.yaml").unlink()
+        said = _refusal(cmd_unblind, s, A(test="held-out", by="agent:coordinating"))
+        check(f"0.62 wait (review L8): a forecast file deleted after its issue is refused as a revision too ({said[:120]})",
+              "here it is missing" in said and "a new study, whose plan cites this one" in said)
+        (s.d / "forecast.yaml").write_text(FORECAST_FILE)
+        TODAY = "2032-01-14"
+        early = _refusal(cmd_unblind, s, A(test="held-out", by="agent:coordinating"))
+        TODAY = "2032-01-15"
+        due = stage_of(s, FACTORY)
+        cmd_unblind(s, A(test="held-out", by="agent:coordinating"))
+        check("0.62 wait: the day before the scoring date is refused; on the day the scoring goes through, and status no longer waits",
+              "1 day(s) from today, 2032-01-14" in early and s.last("unblinding.finished")["data"]["exit"] == 0
+              and "waits_on" not in due and due.get("scoring_due") == SCORING_DUE)
+    finally:
+        TODAY = None
+
+
+def _selftest_062_opened(tmp: Path, check) -> None:
+    """The forecast (0.62.0) and data already opened (review M2): a revision is a new study of the same subject and window; another study's
+    unblinding that started after a forecast's registration is not counted against it, so the revision keeps its standing; a study of any
+    other plan, or one registered after that unblinding, is still marked exploratory."""
+    global TODAY
+    shared = lambda p: p["data"]["held_out"].update(pair="the gain of 2031, shared")  # noqa: E731
+    try:
+        TODAY = "2026-12-09"
+        first = _forecast_study(tmp, "FC-FIRST", change=shared)
+        _to_registration(first)
+        TODAY = "2027-03-01"
+        second = _forecast_study(tmp, "FC-SECOND", change=shared)
+        (second.d / "forecast.yaml").write_text(FORECAST_FILE.replace("1.04", "1.03"))
+        _to_registration(second)
+        before = _rivals_study(tmp, "FC-PLAIN-BEFORE")
+        p = before.plan()
+        shared(p)
+        before.plan_path.write_text(yaml.safe_dump(p, sort_keys=False))
+        _to_registration(before)
+        TODAY = "2032-02-01"
+        cmd_unblind(first, A(test="held-out", by="agent:coordinating"))
+        after = _rivals_study(tmp, "FC-PLAIN-AFTER")
+        p = after.plan()
+        shared(p)
+        after.plan_path.write_text(yaml.safe_dump(p, sort_keys=False))
+        _to_registration(after)
+        for st in (second, before, after):
+            cmd_unblind(st, A(test="held-out", by="agent:coordinating"))
+        prior = lambda st: [x["dir"] for x in st.last("unblinding.started")["data"]["earlier_unblindings_of_this_window"]]  # noqa: E731
+        check(f"0.62 opened (review M2): a forecast registered before another's unblinding is not marked by it ({prior(second)})",
+              prior(second) == [] and not any("already opened" in r for r in check_log(second)["remarks"] if isinstance(r, str)))
+        check(f"0.62 opened (review M2): a study of no forecast is still marked, registered before or after it ({prior(before)}, {prior(after)})",
+              "FC-FIRST" in prior(before) and "FC-FIRST" in prior(after))
+    finally:
+        TODAY = None
+
+
+def _selftest_062_page(tmp: Path, check) -> None:
+    """The forecast (0.62.0) on the result page and the fact sheet: issued, scored on its day, against what; for one prediction whether the
+    observation fell inside the forecast's interval and the baseline's, why the rivals' line may leave standing one it fell outside, and
+    that one forecast cannot show skill; the line is the tool's, required and outside the words and the number check; a set says no word
+    of one forecast; a baseline that is a name keeps its capitals."""
+    global TODAY
+    try:
+        TODAY = "2026-12-09"
+        s = _forecast_study(tmp, "fc-page")
+        _to_registration(s)
+        TODAY = "2032-02-01"
+        cmd_unblind(s, A(test="held-out", by="agent:coordinating"))
+        day = s.last("unblinding.finished")["at"][:10]
+        (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\n" + ESTIMATE_WORDS + "\n\nThe gain is 1.02 times the reference, with a 95 percent interval from 0.98 to 1.06.\n")
+        cmd_attach(s, A(by="agent:analyst", file=str(tmp / "f.md")))
+        _result_page(s, tmp)
+        page = (s.d / RESULT_FILE).read_text()
+        line = next((ln for ln in page.splitlines() if ln.startswith(FORECAST_LINE)), "")
+        check(f"0.62 page: the page says when the forecast was issued and scored, how the observation fell, and that one cannot show skill ({line[:200]})",
+              f"Issued on 2026-12-09, at its registration, and scored on {day} (its scoring date 2032-01-15), against persistence of the gain of the last year." in line
+              and "The observation, 1.02 times the reference, fell inside the forecast's interval (0.98 to 1.1) and outside the baseline's interval (0.8 to 0.95)." in line
+              and "One forecast cannot show skill" in line and "; a forecast scored as registered, with no verdict." in page and "reaches" not in line)
+        ev = s.events()
+        check("0.62 page: the forecast's line is the tool's: outside the analyst's words (review L7) and numbers, and a page without it is refused",
+              result_page_problems(s, s.plan(), ev, page, output_settings_of()) == []
+              and budget_words(s, s.plan(), ev, page) == page_words("\n".join(ln for ln in page.splitlines() if not ln.startswith((FORECAST_LINE, RIVALS_LINE, "- *"))))
+              and any("the tool's line on the forecast" in q for q in result_page_problems(
+                  s, s.plan(), ev, "\n".join(ln for ln in page.splitlines() if not ln.startswith(FORECAST_LINE)), output_settings_of())))
+        facts = paper_facts(s, s.plan(), ev)["results"]["forecast"]
+        check("0.62 page: the fact sheet carries the forecast: issued, scored on its day (review L2), how it fell, and that one forecast cannot show skill",
+              facts["issued"] == "2026-12-09" and facts["scored_on"] == day and facts["inside_the_forecast_interval"] is True
+              and facts["inside_the_baseline_interval"] is False and facts["one_forecast"].startswith("One forecast cannot show skill"))
+        TODAY = "2026-12-09"
+        near = [dict(FORECAST_RIVALS_FIXTURE[0], predicts={"of": "e", "between": [1.05, 1.20]}), FORECAST_RIVALS_FIXTURE[1]]
+        m = _forecast_study(tmp, "fc-reach", rivals=near, parts=dict(FORECAST_PARTS, baseline="ERA5 climatology of 1991 to 2020."))
+        (m.d / "forecast.yaml").write_text("value: 1.12\ninterval: [1.05, 1.20]\n")
+        _to_registration(m)
+        TODAY = "2032-02-01"
+        cmd_unblind(m, A(test="held-out", by="agent:coordinating"))
+        line = forecast_page_lines(m, m.plan(), m.events())[0]
+        check(f"0.62 page (review M6, L6): outside the forecast's interval yet still standing, the line says why; a baseline that is a name keeps it ({line[:220]})",
+              "fell outside the forecast's interval (1.05 to 1.2)" in line
+              and "The observation's own interval (0.98 to 1.06) reaches the forecast's, so the rivals' line above leaves it standing." in line
+              and "against ERA5 climatology of 1991 to 2020." in line)
+        TODAY = "2026-12-09"
+        st = _forecast_study(tmp, "fc-set", rivals=False, parts=dict(FORECAST_PARTS, shape="a set", score="The skill score against persistence."))
+        _to_registration(st)
+        TODAY = "2032-02-01"
+        cmd_unblind(st, A(test="held-out", by="agent:coordinating"))
+        cmd_attach(st, A(by="agent:analyst", file=str(tmp / "f.md")))
+        _result_page(st, tmp)
+        page = (st.d / RESULT_FILE).read_text()
+        check("0.62 page: a set of forecasts has the tool's line on its issue and scoring, and no word that one forecast cannot show skill",
+              FORECAST_LINE in page and "One forecast cannot show skill" not in page
+              and paper_facts(st, st.plan(), st.events())["results"]["forecast"]["shape"] == "a set of forecasts scored by a skill score")
+    finally:
+        TODAY = None
+
+
+def _selftest_062_texts(tmp: Path, check) -> None:
+    """The forecast (0.62.0) in the texts: the analyst's kind of question on forecast skill says when the design fits, and the agent, the
+    skills, the template and the docs say how a forecast is issued, waits and is scored."""
+    kinds = {k["id"]: k for k in yaml.safe_load((FACTORY / "templates" / "kinds-of-question.yaml").read_text())["kinds"]}
+    agent = (FACTORY / "agents" / "analyst" / "agent.md").read_text()
+    skill = (FACTORY / "skills" / "propose-held-out-data" / "SKILL.md").read_text()
+    review = (FACTORY / "agents" / "review" / "skills" / "review-work" / "SKILL.md").read_text()
+    template = (FACTORY / "templates" / "analysis-plan.yaml").read_text()
+    docs = "".join((FACTORY.parent / "docs" / n).read_text() for n in ("TAILORING.md", "WHAT-IS-ENFORCED.md", "WORDS.md"))
+    check("0.62 texts: the kind of question on forecast skill names the forecast design when the forecasts are issued now, and the texts say it",
+          "the plan names the forecast design (`design: forecast`)" in kinds["forecast-skill"]["the_tool_today"] and kinds["forecast-skill"].get("design") == "forecast"
+          and "design: forecast" in agent and "`design: forecast`" in skill and "the plan's rival `forecast`" in review
+          and "# design: forecast" in template and "### The forecast design" in docs and "| 1.135 |" in docs and "**hindcast**" in docs)
+
+
+ROUND_062 = (_selftest_062_plan, _selftest_062_register, _selftest_062_wait, _selftest_062_opened, _selftest_062_page, _selftest_062_texts)

@@ -24,6 +24,10 @@ is wanted, since when, who acts next and the exact next step:
   waiting-on-a-data-release    a registered study whose release cannot be out yet: the
                                cut-off, the periods the plan needs and how many have
                                not ended, from the metadata's cadence
+  waiting-on-the-calendar      a registered forecast whose scoring date has not come: it
+                               waits on the calendar, not on a person, until that day
+  scoring-date-come            a registered forecast whose scoring date has come and that is
+                               not scored yet: the coordinating agent unblinds it once
   unblinding-refused              the last unblinding asked GitHub and was refused
   unblinding-blocked              the factory, the tools, the plan or the code is not
                                what the registration bound, so the unblinding is refused
@@ -111,7 +115,8 @@ EXPLORATION_STAGE_WORDS = {"decision": "waiting for your answer: is it worth tes
                            "preliminary result", "revise-or-end": "revising the preliminary result, or ending the reviews", "ended": "ended",
                            "spoiled": "spoiled: held-out data reached it"}
 WHO_WORDS = {"people": "you (a person)", "agent:coordinating": "the coordinating agent", "agent:analyst": "the analyst",
-             "agent:curating": "the curating agent", "a data release": "nobody yet: the data's provider"}
+             "agent:curating": "the curating agent", "a data release": "nobody yet: the data's provider",
+             "the calendar": "nobody: the calendar, until the scoring date"}
 SAYS = ("Read from the workspace's own files and logs; nothing here is written or decided. A standing is GitHub's answer only "
         "when it was asked now, with a token; otherwise it is what git here shows, and an earlier answer in the log is " + NOT_RECHECKED + ".")
 LOCAL_SAYS = ("Read from the workspace's own files and logs; nothing here is written or decided. On this machine, how each approval "
@@ -321,8 +326,24 @@ def study_items(c: Ctx, d: Path) -> tuple:
                             command=f"{c.token}{c.tool('sf.py')} unblind {S} --by agent:coordinating --model MODEL",
                             cut_off=rel_["cut_off"], cadence=rel_.get("cadence"), periods_needed=n, periods_not_ended=left,
                             first_day=str(first), last_day=str(end), expected_on=rel_.get("expected_on"), status=said))
+        # a forecast before its scoring date (factory version 0.62.0): it waits on the calendar, not on a person
+        fc = sf.forecast_status(study)
+        if fc.get("waits_until"):
+            out.append(item("waiting-on-the-calendar", f"the forecast is scored on or after {fc['waits_until']}: it waits on the calendar, not on a person",
+                            registration["at"], "the calendar", f"nothing until {fc['waits_until']}; then the coordinating agent unblinds the held-out "
+                            "data once, which scores the forecast" + ("" if c.local else ", with a read token"),
+                            command=f"{c.token}{c.tool('sf.py')} unblind {S} --by agent:coordinating --model MODEL",
+                            issued=fc["forecast"].get("issued"), scoring_date=fc["waits_until"], status=fc["waiting"]))
+        elif fc.get("scoring_due") and not fc.get("forecast_changed"):  # from the scoring date on, until it is scored
+            out.append(item("scoring-date-come", f"the forecast issued on {fc['forecast'].get('issued')}: {fc['scoring_due']}", registration["at"],
+                            "agent:coordinating", "the coordinating agent unblinds the held-out data once, which scores the forecast"
+                            + ("" if c.local else ", with a read token"),
+                            command=f"{c.token}{c.tool('sf.py')} unblind {S} --by agent:coordinating --model MODEL",
+                            issued=fc["forecast"].get("issued"), scoring_date=fc["forecast"].get("scoring_date")))
         # what the registration bound is no longer what is here
         blocked = []
+        if fc.get("forecast_changed"):
+            blocked.append(fc["forecast_changed"])
         if plan and registration["data"].get("plan_sha") != study.plan_sha():
             blocked.append("the analysis plan changed after it was registered")
         elif plan and not sf.same_code(registration["data"].get("code"), study.code_hashes(plan)):
@@ -515,7 +536,7 @@ def waiting(workspaces: list, factory: Path) -> dict:
                 groups.append(g)
         for path, n in sorted(c.issues.items()):
             issues.append({"workspace": str(ws), "path": path, "number": n, "url": f"https://github.com/{c.repo}/issues/{n}" if c.repo else None,
-                           "waiting": bool((found.get(path) or {}).get("items")), "kind": (found.get(path) or {}).get("kind"),
+                           "waiting": any(i["who"] == "people" for i in (found.get(path) or {}).get("items") or []), "kind": (found.get(path) or {}).get("kind"),
                            "stage": (found.get(path) or {}).get("stage")})
     groups.sort(key=lambda g: at_key(g["items"][0]["since"]))
     by = {}
@@ -537,10 +558,11 @@ def waiting(workspaces: list, factory: Path) -> dict:
 def in_words(w: dict) -> str:
     """The list in plain words, as Markdown: what the workflow writes to its job summary."""
     n = w["counts"]["items"]
-    lines = [f"# Waiting on a person: {n} item(s) in {w['counts']['groups']} group(s)", "",
+    on_people = sum(1 for g in w["groups"] for i in g["items"] if i["who"] == "people")
+    lines = [f"# What waits, and on whom: {n} item(s), {on_people} on a person, in {w['counts']['groups']} group(s)", "",
              f"Asked at {w['asked_at']}. Standings: {w['standings']['words']}.", ""]
     if not n:
-        lines += ["Nothing waits on a person.", ""]
+        lines += ["Nothing waits.", ""]
     for g in w["groups"]:
         iss = g.get("tracking_issue")
         stage = (sf.STAGE_WORDS.get(g["stage"], str(g["stage"]).replace("-", " ")) if g["kind"] == "study" else

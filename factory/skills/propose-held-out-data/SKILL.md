@@ -34,7 +34,7 @@ What it reads, and nothing else: of the Collection, `sf:subject` (what the data 
 | A period of contrasting conditions | `contrasting-conditions` (`--from`, `--until`) | whether the idea holds in a drought, a flood season, a cold year | the conditions were judged from the values, not from the metadata or knowledge |
 | Another site or region | `another-site` | a question about whether a method or a relation travels | the site differs in a way the idea does not cover |
 | Another instrument or record | `another-record` (`--records NAME`) | whether a relation is the world's and not one instrument's | the two are not put on one scale, or share a processing step |
-| Forecasts scored later | `forecasts-scored-later` (`--from`, a date the metadata has no data for yet) | predictions, scored when the period has passed | what is scored changes after the forecast is issued |
+| Forecasts scored later | `forecasts-scored-later` (`--from`, a date the metadata has no data for yet) | predictions, scored when the period has passed; the plan names `design: forecast` | what is scored changes after the forecast is issued |
 | A random hold-out | `random` | many similar items, none special, and no later data to wait for | items are close in time or space to the working data, so they are not independent |
 
 Prefer what a later study would want: whether a method travels wants other sites, not only a later period. A random hold-out is the weakest, because neighbouring sites and times share errors; say so when you choose it.

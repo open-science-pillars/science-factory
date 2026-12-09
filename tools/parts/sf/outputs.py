@@ -314,6 +314,7 @@ def render_result(study: Study, plan: dict, ev: list, words: dict, settings: dic
         lines += [NO_FIGURE, ""]
     lines += rival_page_lines(study, plan, ev)  # the tool's line for each rival, or that the plan names none (0.60.0)
     lines += validation_page_lines(study, plan, ev)  # a validation that decides: its requirement and where it comes from (0.61.0)
+    lines += forecast_page_lines(study, plan, ev)  # a forecast's reading, and that one forecast cannot show skill (0.62.0)
     lines += [CAVEATS_HEAD, ""] + [f"- {' '.join(str(c).split())}" for c in words["caveats"]] + [""]
     for head in page["sections"]:
         lines += [f"## {head}", "", " ".join(str(words["sections"][head]).split()), ""]
@@ -325,7 +326,7 @@ def render_result(study: Study, plan: dict, ev: list, words: dict, settings: dic
 def budget_words(study: Study, plan: dict, ev: list, text: str) -> int:
     """The words of a page the settings' length counts: the tool's lines on the scientist's own claim, a changed criterion and the rivals
     are not the agent's budget."""
-    rival_lines = {ln for ln in rival_page_lines(study, plan, ev) + validation_page_lines(study, plan, ev) if ln}
+    rival_lines = {ln for ln in rival_page_lines(study, plan, ev) + validation_page_lines(study, plan, ev) + forecast_page_lines(study, plan, ev) if ln}
     return page_words("\n".join(ln for ln in text.splitlines() if ln not in rival_lines and not ln.startswith((OWN_CLAIM_LINE, CRITERIA_LINE))))
 
 
@@ -336,6 +337,10 @@ def result_page_problems(study: Study, plan: dict, ev: list, text: str, settings
     rival_lines = [ln for ln in rival_page_lines(study, plan, ev) if ln]  # the tool's lines on the rivals (0.60.0)
     if rivals_of(plan) and not all(ln in text.splitlines() for ln in rival_lines):
         p.append("it does not carry the tool's line for each rival the plan names (the lines that begin " + RIVALS_LINE + ")")
+    forecast_lines = [ln for ln in forecast_page_lines(study, plan, ev) if ln]  # the tool's line on a forecast (0.62.0)
+    if not all(ln in text.splitlines() for ln in forecast_lines):
+        p.append("it does not carry the tool's line on the forecast (the line that begins " + FORECAST_LINE + ")")
+    rival_lines += forecast_lines
     required = [ln for ln in validation_page_lines(study, plan, ev) if ln]  # a validation that decides (0.61.0, the review's M4)
     if not all(ln in text.splitlines() for ln in required):
         p.append("it does not carry the tool's line on the requirement (the line that begins " + REQUIREMENT_LINE + ")")
@@ -460,7 +465,7 @@ def cmd_result(study: Study, a) -> None:
     study.append(a.by, "result.written", {"file": RESULT_FILE, "sha": sha_file(study.d / RESULT_FILE), "words_sha": sha_file(src),
                                           "finding_sha": attached_finding(ev)["data"]["sha"], "words": page_words(text)})
     print(f"result page written: {RESULT_FILE} ({budget_words(study, plan, ev, text)} of {settings['result_page']['words']} words; the tool's lines on "
-          "the scientist's own claim, a changed criterion and the rivals are not counted). Next: the review agent reads it with the finding; the "
+          "the scientist's own claim, a changed criterion and the rivals are not counted; nor is a forecast's). Next: the review agent reads it with the finding; the "
           "request to sign off shows it first.")
 
 

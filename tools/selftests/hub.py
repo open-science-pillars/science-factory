@@ -364,6 +364,9 @@ def selftest() -> int:
             (hub / ".github" / "CODEOWNERS").write_text(owners_)
             ok("the hub's CODEOWNERS must name a responsible scientist for the knowledge base, or the hub is invalid",
                c3["result"] == "invalid" and any("names nobody for knowledge" in p for p in c3["problems"]))
+            cal = waits_on({"what": "waiting-on-the-calendar", "who": "the calendar"}, {"path": "studies/FC"}, {"people": ["alice"]}, None, {})
+            ok("0.62 a forecast that waits on the calendar waits on no person of the hub, as a data release does",
+               cal[0] == [] and "the calendar" in cal[1])
 
     finally:
         sf.Study.default_model, sf.Study.default_route, sf.PLATFORM_CALL, sf.STAND_INS_COUNT, sf.TODAY = kept

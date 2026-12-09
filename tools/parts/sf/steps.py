@@ -147,6 +147,8 @@ def cmd_check_plan(study: Study, a) -> None:
         print("plan check:", x)
     for x in validation_notes(study.plan(), study):  # a validation's requirement against its rule (0.61.0, the review's H1)
         print("plan check: note:", x)
+    for x in forecast_notes(study.plan(), study):  # a forecast (0.62.0): a window already begun, a scoring script resolved on the day it runs
+        print("plan check: note:", x)
 
 
 def passed_names(passes=()) -> list:

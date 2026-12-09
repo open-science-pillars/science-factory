@@ -644,6 +644,7 @@ _part("routine")  # tools/parts/sf/routine.py: routines (0.59.0): a run's journa
 _part("rivals")  # tools/parts/sf/rivals.py: rivals in the plan (0.60.0): their check, the table from the simulation study, a line each on the result page
 _part("designs")  # tools/parts/sf/designs.py: study designs as data (0.61.0): the parts a plan states, the cases its simulation study holds, the words
 _part("validation")  # tools/parts/sf/validation.py: the validation design (0.61.0): a requirement with its source beside its rule, or an estimate with none; one primary
+_part("forecast")  # tools/parts/sf/forecast.py: the forecast design (0.62.0): issued at the registration, scored after its date, a hindcast refused
 
 
 def cmd_attach(study: Study, a) -> None:
@@ -1206,6 +1207,7 @@ def stage_of(study: Study, factory: Path) -> dict:
             "audience": "one-scientist" if one else "group", "in_plain_words": plain, "settings": settings_standing(study),
             "awaiting_verification": [act for act, st in standings(study.events(), live).items() if st == MERGE_FOUND],
             "done": done, **(here or {"stage": "complete"}), "fit": fit_of_the_study(study), **own_claim_status(study.events()), **result_page_status(study),
+            **forecast_status(study),
             "open_notes": sorted(e["data"]["id"] for e in open_notes(study.events()))}
 
 
@@ -1303,6 +1305,10 @@ def status_in_plain_words(st: dict) -> list:
         out.append("It still needs " + ", and ".join(needs) + ".")
     for n, why in (st.get("why") or {}).items():
         out.append(f"  Why not yet ({NEEDS_WORDS.get(n, n)}): " + ("; ".join(why) if isinstance(why, list) else str(why)))
+    if st.get("waiting"):  # a forecast before its scoring date (0.62.0)
+        out.append(st["waiting"][0].upper() + st["waiting"][1:] + ".")
+    if st.get("forecast_changed"):
+        out.append(st["forecast_changed"][0].upper() + st["forecast_changed"][1:] + ".")
     for line in st.get("in_plain_words") or []:
         out.append(status_in_words(line[0].upper() + line[1:]).rstrip(".") + ".")
     if st.get("settings"):

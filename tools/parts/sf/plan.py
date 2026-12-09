@@ -251,6 +251,7 @@ def _check_plan(plan, study: Study | None) -> list:
     if "design" in plan or "design_parts" in plan:  # the study's design, as data (0.61.0, tools/parts/sf/designs.py); a plan of none is as before
         p += design_plan_problems(plan, study)
         p += validation_plan_problems(plan, study)  # the validation design (0.61.0, tools/parts/sf/validation.py): what its form cannot say
+        p += forecast_plan_problems(plan, study)  # the forecast design (0.62.0, tools/parts/sf/forecast.py): what does not move with the calendar
     if plan.get("study_kind", "confirmatory") not in STUDY_KINDS:
         p.append(f"`study_kind`: one of {', '.join(STUDY_KINDS)} (left out, it is confirmatory)")
     shapes = (("data", dict, "a mapping with `working` and `held_out`"), ("tests", dict, "a mapping of test names"),
@@ -1160,8 +1161,13 @@ def earlier_unblindings(study: Study, plan: dict, spec: dict, ev: list) -> list:
         if e.get("kind") == "explored" and not e.get("window") and cuts.get(e.get("started")):
             return {"start": "0001-01-01", "end": cuts[e["started"]]}
         return e.get("window")
+    # A forecast's plan, code and forecast were bound before any day of its window (factory version 0.62.0): another study's unblinding
+    # that started after this study's registration bound a forecast (or in its second) cannot have shaped it, so it is not counted.
+    reg = next((e for e in reversed(ev) if e["kind"] == "registration.recorded"), None)
+    issued_at = reg["at"] if reg and isinstance(reg["data"].get("forecast"), dict) else None
     return [{k: e.get(k) for k in ("study", "dir", "test", "window", "at")} for e in lines
-            if not own_line(ev, e) and e.get("key") == key and windows_overlap(explored_window(e), window)]
+            if not own_line(ev, e) and e.get("key") == key and windows_overlap(explored_window(e), window)
+            and not (issued_at and not e.get("kind") and str(e.get("at") or "") >= issued_at)]
 
 
 def record_problems(study: Study, ev: list) -> list:
