@@ -6,7 +6,9 @@
 # Where it is read: the plan check (its parts: refused when a refused part is missing, flagged when a flagged one is), `check-plan`'s
 # notes, `test simulation-study` (the cases it expects, by the names the output record gives in `computed_over`), the request to register
 # (a section of its own, and a refusal when a refused case is missing), the registration (which freezes the design with the plan), the
-# result page (the verdict in the design's words) and the fact sheet (the genre it suggests). A plan that names no design is as before.
+# result page (the verdict in the design's words) and the fact sheet (the design's words). A plan that names no design is as before. A
+# factory design that needs code beyond its parts' presence and form has a part of its own (tools/parts/sf/validation.py), whose functions
+# the plan check, the request and the page call by name.
 
 DESIGN_PLAN_KEYS = ("design", "design_parts")
 DESIGN_FROM_WORDS = {"factory": "the factory", "group": "your group", "study": "the study"}
@@ -43,8 +45,16 @@ def designs_known(study=None, factory=None) -> tuple:
             problems.append(f"the {it['layer']} layer ({it['file']}) gives a design named `{name}`, which is the factory's own: give yours "
                             "another name (a design of the factory is changed only in the factory)")
             continue
-        out[name] = {"name": name, "from": it["layer"], "file": it["file"], "body": {k: v for k, v in d.items() if k != "name"}}
+        out[name] = {"name": name, "from": it["layer"], "file": layer_file_words(it["file"], fac),
+                     "body": {k: v for k, v in d.items() if k != "name"}}
     return out, problems
+
+
+def layer_file_words(file, fac: Path) -> str:
+    """A layer's file by its name in the study repository (group-settings.yaml, hub.yaml, factory/settings.yaml), never a path of this
+    machine, which would go into a public record (the review of 0.61.0, L4)."""
+    p = Path(str(file))
+    return f"factory/{p.name}" if p.parent.name == "factory" else p.name
 
 
 def known_designs_words(known: dict) -> str:
@@ -58,6 +68,8 @@ def design_of_plan(plan, study=None, factory=None) -> dict | None:
     not known or its form is not a design's."""
     name = plan.get("design") if isinstance(plan, dict) else None
     if name is None:
+        if isinstance(plan, dict) and "design" in plan:
+            raise Refused("`design`: the design's name; leave the key out for a plan of no named design")
         return None
     if study is not None:  # a registered plan reads the design its registration froze: a later change in a layer moves nothing
         reg = study.last("registration.recorded")
@@ -146,10 +158,21 @@ def norm_case(c) -> str:
     return " ".join(str(c).casefold().split())
 
 
+def primary_case_names(plan: dict, known) -> set:
+    """The case names the blocks of the plan's primary items give in `computed_over` (all items' where none is primary): the review of
+    0.61.0, M2, a case a secondary item alone names does not count, since the registered primary never saw it."""
+    if not isinstance(known, dict):
+        return set()
+    cases = cases_of_record(plan, known)[0]
+    roles = item_roles(plan)
+    primary = {i: c for i, c in cases.items() if roles.get(i) == "primary"}
+    return {norm_case(c) for item in (primary or cases).values() for cs in item.values() for c in cs}
+
+
 def design_case_report(plan: dict, known, study=None) -> dict:
     """The design's cases against the simulation study's output record: {design, found, refused, flagged}, each a list of the design's
-    cases; a case is found when a rule's or estimate's block names it in `computed_over` (case and spaces aside). Empty lists when the
-    plan names no design."""
+    cases; a case is found when a primary rule's or estimate's block names it in `computed_over` (case and spaces aside). Empty lists
+    when the plan names no design."""
     out = {"design": None, "found": [], "refused": [], "flagged": []}
     try:
         d = design_of_plan(plan, study)
@@ -158,9 +181,9 @@ def design_case_report(plan: dict, known, study=None) -> dict:
     if not d:
         return out
     out["design"] = d
-    named = {norm_case(c) for item in cases_of_record(plan, known)[0].values() for cs in item.values() for c in cs} if isinstance(known, dict) else set()
+    named = primary_case_names(plan, known)
     for c in design_cases_of(d):
-        out["found" if norm_case(c["id"]) in named else c.get("missing", "flagged")].append(c)
+        out["found" if norm_case(c["id"]) in named else ("refused" if c.get("missing") == "refused" else "flagged")].append(c)
     return out
 
 
@@ -168,33 +191,42 @@ def cases_missing_words(rep: dict, which: str) -> str:
     return "; ".join(f"\"{c['id']}\" ({str(c['asks']).rstrip('.')})" for c in rep[which])
 
 
-def design_after_the_test(plan: dict, known, study=None) -> list:
-    """What `test simulation-study` prints of the design's cases: those it does not name, and whether the request will be refused."""
+def missing_cases_problem(plan: dict, rp, study=None) -> str | None:
+    """Why a run of the simulation study fails before its cases are fixed (the review of 0.61.0, M1): a case the design refuses without,
+    named by no primary item's `computed_over`. A failed run fixes nothing, so the names can be put right without a person's change."""
+    try:
+        known = json.loads(Path(rp).read_text())
+    except (OSError, ValueError):
+        return None
     rep = design_case_report(plan, known, study)
-    if not rep["design"]:
-        return []
-    out = []
     if rep["refused"]:
-        out.append(f"design: the request to register will be refused: the design `{rep['design']['name']}` needs these cases, which no "
-                   f"`computed_over` of this output record names: {cases_missing_words(rep, 'refused')}")
-    if rep["flagged"]:
-        out.append(f"design: the request to register will ask the person about these cases of the design `{rep['design']['name']}`, which no "
-                   f"`computed_over` names: {cases_missing_words(rep, 'flagged')}")
-    return out
+        return (f"the design `{rep['design']['name']}` needs these cases, which no `computed_over` of a primary item of this output record "
+                f"names: {cases_missing_words(rep, 'refused')}; name each exactly, and run again (a failed run fixes no cases)")
+    return None
+
+
+def design_after_the_test(plan: dict, known, study=None) -> list:
+    """What `test simulation-study` prints of the design's cases once it passes: those it flags and does not find."""
+    rep = design_case_report(plan, known, study)
+    if not rep["design"] or not rep["flagged"]:
+        return []
+    return [f"design: the request to register will ask the person about these cases of the design `{rep['design']['name']}`, which no "
+            f"`computed_over` of a primary item names: {cases_missing_words(rep, 'flagged')}"]
 
 
 def refuse_missing_cases(plan: dict, known, study=None) -> dict:
     """At the request and the registration: refused when a case the design refuses without is missing; else the report, for the request."""
     rep = design_case_report(plan, known, study)
     if rep["refused"]:
-        raise Refused(f"the design `{rep['design']['name']}` needs its simulation study to hold these cases, and no `computed_over` of its output "
-                      f"record names them: {cases_missing_words(rep, 'refused')}. Put each in the simulation study, name it in the `computed_over` "
-                      "of the rules or estimates it counts for, and run the simulation study again")
+        raise Refused(f"the design `{rep['design']['name']}` needs its simulation study to hold these cases, and no `computed_over` of a primary "
+                      f"item of its output record names them: {cases_missing_words(rep, 'refused')}. Put each in the simulation study, name it in "
+                      "the `computed_over` of the primary rule or estimate, and run the simulation study again")
     return rep
 
 
 def design_bound(study, plan: dict, factory=None) -> dict | None:
-    """What a request binds of the design: its name, where it comes from and its checksum; None when the plan names none."""
+    """What a request binds of the design: its name, where it comes from and its checksum; None when the plan names none. After the
+    registration, for the same plan, the design the registration froze (`design_of_plan`)."""
     d = design_of_plan(plan, study, factory)
     return {"name": d["name"], "from": d["from"], "sha256": d["sha256"]} if d else None
 
@@ -216,28 +248,35 @@ def design_words(d: dict) -> dict:
     return d["body"].get("words") or {}
 
 
+def cap(s) -> str:
+    s = str(s)
+    return s[:1].upper() + s[1:]
+
+
 def design_in_words(plan: dict, rep: dict | None, study=None) -> list:
-    """The request's section on the design: what it is, the parts the plan states and those it does not, the cases, and its words."""
+    """The request's section on the design: what it is, the parts the plan states and those it does not, the cases, and its words. A plan
+    that names no design has no section (it reads as before 0.61.0)."""
     try:
         d = design_of_plan(plan, study)
     except Refused as r:
         return [str(r)]
     if not d:
-        return ["The plan names no design (`design`): it is checked as any plan is."]
+        return []
     w = design_words(d)
-    out = [f"**{str(w.get('name', d['name']))[0].upper() + str(w.get('name', d['name']))[1:]}** (`{d['name']}`, from {DESIGN_FROM_WORDS.get(d['from'], d['from'])}, "
+    out = [f"**{cap(w.get('name', d['name']))}** (`{d['name']}`, from {DESIGN_FROM_WORDS.get(d['from'], d['from'])}, "
            f"`{d['file']}`). {' '.join(str(d['body'].get('description', '')).split())}", "", " ".join(str(w.get("request", "")).split()), ""]
+    out += validation_in_words(plan, d, study)  # the validation's own lines (tools/parts/sf/validation.py); none for another design
     given = stated_parts(plan)
     for x in design_parts_of(d):
         v = given.get(x.get("id"))
         if v is not None:
             shown = "; ".join(map(str, v)) if isinstance(v, list) else " ".join(str(v).split())
-            out.append(f"- {str(x['asks'])[0].upper() + str(x['asks'])[1:].rstrip('.')} (`{x['id']}`): {shown}")
-        else:
+            out.append(f"- {cap(x['asks']).rstrip('.')} (`{x['id']}`): {shown}")
+        elif x.get("missing") == "flagged":
             out.append(f"- **Not stated:** {str(x['asks']).rstrip('.')} (`{x['id']}`). The design asks for it; ask why before you approve.")
     rep = rep or {"found": [], "flagged": [], "refused": []}
     for c in rep.get("found") or []:
-        out.append(f"- The simulation study holds the case \"{c['id']}\": {str(c['asks']).rstrip('.')}.")
+        out.append(f"- The simulation study names the case \"{c['id']}\" for its primary item: {str(c['asks']).rstrip('.')}.")
     for c in rep.get("flagged") or []:
         out.append(f"- **Not in the simulation study:** the case \"{c['id']}\" ({str(c['asks']).rstrip('.')}). The design expects it; ask why before you approve.")
     page = w.get("result_page") or {}
@@ -245,9 +284,6 @@ def design_in_words(plan: dict, rep: dict | None, study=None) -> list:
         out += ["", "On the result page the verdict reads in the design's words: "
                 + "; ".join(f"{common.outcome_words(k).split(' (')[0]} as \"{page[k]}\"" for k in ("supported", "refuted", "inconclusive") if k in page)
                 + (f"; an estimate as \"{page['estimate']}\"" if "estimate" in page else "") + "."]
-    g = d["body"].get("genre")
-    if g:
-        out += ["", f"Its paper is usually {common.GENRES[g]['name']} (`outputs.paper_draft.genre: {g}`); the settings decide."]
     return out
 
 
@@ -264,14 +300,26 @@ def design_estimate_words(study) -> str:
     return " ".join(str(page.get("estimate") or "an estimate registered in advance, with no verdict").split()).rstrip(".")
 
 
+def design_verdict_phrases(study) -> list:
+    """The registered design's words for supported and refuted: an estimate's finding and its page may use neither (the review of 0.61.0,
+    M3), as they may use no verdict of the factory's. "Cannot tell" stays plain English."""
+    d = registered_design(study)
+    page = (design_words(d).get("result_page") or {}) if d else {}
+    return [str(page[k]) for k in ("supported", "refuted") if isinstance(page.get(k), str)]
+
+
+def design_verdict_found(study, text: str) -> list:
+    """The design's verdict phrases a text uses, case and spaces aside."""
+    flat = " ".join(str(text or "").casefold().split())
+    return [w for w in design_verdict_phrases(study) if " ".join(w.casefold().split()) in flat]
+
+
 def design_facts(study) -> dict | str:
-    """What the fact sheet carries of the design: its name, its words for the verdict, and the genre it suggests (the settings decide)."""
+    """What the fact sheet carries of the design: its name and its words for the verdict, which the writer uses and never strengthens."""
     d = registered_design(study)
     if not d:
         return "none named in the plan"
-    g = d["body"].get("genre")
-    return {"name": d["name"], "called": design_words(d).get("name"), "from": d["from"],
-            "verdict_words": design_words(d).get("result_page") or {}, "genre_suggested": g}
+    return {"name": d["name"], "called": design_words(d).get("name"), "from": d["from"], "verdict_words": design_words(d).get("result_page") or {}}
 
 
 def design_said(b) -> str:
@@ -279,9 +327,3 @@ def design_said(b) -> str:
     if not isinstance(b, dict):
         return "none"
     return f"`{b.get('name')}` from {DESIGN_FROM_WORDS.get(b.get('from'), b.get('from'))}, sha256 {str(b.get('sha256'))[:16]}"
-
-
-def design_frozen_bound(study) -> dict | None:
-    """After the registration, what a request binds of the design is the one the registration froze, whatever the layers say now."""
-    d = registered_design(study)
-    return {"name": d.get("name"), "from": d.get("from"), "sha256": d.get("sha256")} if d else None

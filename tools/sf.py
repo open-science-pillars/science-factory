@@ -138,7 +138,11 @@ Commands, by stage. Each has one name.
                           a work, against its passage), `revise` (your
                           edits from git, and the origin of every
                           paragraph), `respond` (the response to a
-                          referee's report), `check-log` (docs/WRITER.md)
+                          referee's report), `readings` and `stands`
+                          (the scientist's word on the readings and on a
+                          drafted section), `start-again` (their word
+                          that the paper starts again), `check-log`
+                          (docs/WRITER.md)
     referee               a referee's report on the paper draft, from a
                           fresh context, recorded beside the draft, with
                           the marks of its table of works counted
@@ -638,7 +642,8 @@ _part("library")  # tools/parts/sf/library.py: the library, yours and the study'
 _part("writer")  # tools/parts/sf/writer.py: the writer: the manuscript log, the literature placed, the figure plan, provenance, the citation checks
 _part("routine")  # tools/parts/sf/routine.py: routines (0.59.0): a run's journal, the briefs, the reading note's contract with its evidence header, the join
 _part("rivals")  # tools/parts/sf/rivals.py: rivals in the plan (0.60.0): their check, the table from the simulation study, a line each on the result page
-_part("designs")  # tools/parts/sf/designs.py: study designs as data (0.61.0): the parts a plan states, the cases its simulation study holds, the words, the genre
+_part("designs")  # tools/parts/sf/designs.py: study designs as data (0.61.0): the parts a plan states, the cases its simulation study holds, the words
+_part("validation")  # tools/parts/sf/validation.py: the validation design (0.61.0): a requirement with its source beside its rule, or an estimate with none; one primary
 _part("forecast")  # tools/parts/sf/forecast.py: the forecast design (0.62.0): issued at the registration, scored after its date, a hindcast refused
 
 
@@ -670,7 +675,7 @@ def cmd_attach(study: Study, a) -> None:
         if not any(w in " ".join(text.split()) for w in (ESTIMATE_WORDS, ESTIMATE_WORDS_BEFORE)):
             raise Refused("this study is an estimate registered in advance, and its finding has to say so plainly. Put this sentence in the "
                           f"finding, word for word, and attach again: {ESTIMATE_WORDS}")
-        said = sorted({m.group(1).lower() for m in VERDICT_WORDS.finditer(text)})
+        said = sorted({m.group(1).lower() for m in VERDICT_WORDS.finditer(text)} | set(design_verdict_found(study, text)))  # the design's too (0.61.0)
         if said:
             raise Refused("this study is an estimate registered in advance, which gives no verdict, and its finding uses the words of one: "
                           + ", ".join(f"`{w}`" for w in said) + ". Report the estimate and its interval, and what they mean, without a "
@@ -1845,7 +1850,7 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'result': "the result page, RESULT.md, at the finding step: one phone screen, every number and figure filled by the tool from the output record, the agent's plain words in its slots (--file), refused over the scientist's settings or without the number with its interval, the standing or the caveat that changes the conclusion",
     'notebook': 'after the unblinding, on demand: a marimo notebook outside the study whose first cell, "Reproduce the registered result", runs the registered analysis and stops if the number differs, then a section headed "not registered"; it never writes into the study, and its runs are logged beside it',
     'paper-draft': "the writer's only, on demand (or at the sign-off, when the scientist's setting says so): the fact sheet (facts.yaml, every number at the page's digits) and the whole outline beside the studies; with --words, the writer's prose, checked for words a journal does not use, numbers the fact sheet lacks, identifiers, labels, colon chains, repetition and the venue's and genre's lengths, and the draft in full as Markdown and LaTeX (.tex and .bib), merged into your latest version so every unit of yours stands, citations only from the study's library, stamped as a draft with its standing in the header; with --check (the writer's or yours), the draft held to the library; it never edits the finding",
-    'manuscript': "the writer's steps, outside the record, each recorded in the manuscript log beside the draft (manuscript-log.jsonl, chained by hash): `place` the literature (a role for every work of the study's library, confirmed in one pass as the scientist told the agent), plan the `figures` (three or four, each a one-sentence message drawn only from output records, approved as told the agent), `draw` them in the sandbox from their data alone, `check-citations` (each sentence that credits a work, against the passage it relies on), `revise` (your edits and the co-authors', from git, and the origin of every paragraph from the differences), `respond` (the response to a referee's report, beside the draft, by its checksum), `check-log`; it never edits the finding (docs/WRITER.md)",
+    'manuscript': "the writer's steps, outside the record, each recorded in the manuscript log beside the draft (manuscript-log.jsonl, chained by hash): `place` the literature (a role for every work of the study's library, confirmed in one pass as the scientist told the agent), plan the `figures` (three or four, each a one-sentence message drawn only from output records, approved as told the agent), `draw` them in the sandbox from their data alone, `check-citations` (each sentence that credits a work, against the passage it relies on), `revise` (your edits and the co-authors', from git, and the origin of every paragraph from the differences), `respond` (the response to a referee's report, beside the draft, by its checksum), `readings` and `stands` (the scientist's word on the reading notes and that a drafted section stands, told the agent), `start-again` (their word that the paper starts again, after they deleted its folder in git), `check-log`; it never edits the finding (docs/WRITER.md)",
     'referee': "the referee pass on the paper draft: the review agent's report from a fresh context, each flag quoting a line of the draft, recorded beside it with the draft's checksum, and the marks of its table of works counted into the manuscript log; refused from the name that wrote the draft's words; it changes nothing",
     'routine': "a routine of the factory (factory/routines/), held by the tool between two acts of people: `start` says how many readers the run may start and writes its journal beside the draft (refused while a run is live); `next` hands out what may start now, never more than the bound at once, each with the brief its agent needs; `done` checks one output against its step's contract (a reading note with its evidence header; how the published results divide) and accepts it or refuses it with the reason, a second refusal marking the item failed until the scientist says what to do; `status` says where the run stands, as a table or as JSON. A routine records no word of a person and never decides a study's stage",
     'settings': "the settings in force, every layer read (the factory's floors, the group, the command line, the study for you alone, the study, you), each with the layer that set it; --why KEY for one, --json for all; with --study, a registered study's science settings as its registration froze them",

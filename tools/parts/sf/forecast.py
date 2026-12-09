@@ -163,9 +163,9 @@ def forecast_notes(plan: dict, study=None) -> list:
     if not forecast_design(plan, study) or (study is not None and study.last("registration.recorded")):
         return []
     today = _today()
-    out = [f"note: the window of `{t}` starts on {start}, on or before today ({today}, in UTC): the registration will refuse it as a hindcast. "
+    out = [f"the window of `{t}` starts on {start}, on or before today ({today}, in UTC): the registration will refuse it as a hindcast. "
            + LATER_PERIOD for t, start, _end in held_out_windows(plan) if start <= today]
-    out += [f"note: a forecast may wait years for its scoring, and `{s}` lists inline dependencies uv resolves when it runs: pin each "
+    out += [f"a forecast may wait years for its scoring, and `{s}` lists inline dependencies uv resolves when it runs: pin each "
             "(`==`) or give its `# /// script` block `[tool.uv] exclude-newer` set to the day of issue, so the scoring runs what was registered"
             for s in scoring_script_pins(study, plan)] if study is not None else []
     return out

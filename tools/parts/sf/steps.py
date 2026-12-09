@@ -145,8 +145,10 @@ def cmd_check_plan(study: Study, a) -> None:
         print("plan check:", x)
     for x in design_notes(study.plan(), study):  # the design (0.61.0): a flagged part not stated, the cases its simulation study should name
         print("plan check:", x)
+    for x in validation_notes(study.plan(), study):  # a validation's requirement against its rule (0.61.0, the review's H1)
+        print("plan check: note:", x)
     for x in forecast_notes(study.plan(), study):  # a forecast (0.62.0): a window already begun, a scoring script resolved on the day it runs
-        print("plan check:", x)
+        print("plan check: note:", x)
 
 
 def passed_names(passes=()) -> list:
@@ -504,6 +506,8 @@ def cmd_test(study: Study, a) -> None:
     rates = cases = None
     if a.what == "simulation-study" and code == 0:
         code, problem, rates = same_rates_again(study, plan, spec, rp, seed, identity)
+    if a.what == "simulation-study" and code == 0 and missing_cases_problem(plan, rp, study):  # the design's cases (0.61.0), before any are fixed
+        code, problem = 92, missing_cases_problem(plan, rp, study)
     if a.what == "simulation-study" and code == 0:  # the cases each criterion is computed over, fixed with the criteria (0.56.0)
         code, problem, cases = cases_checked(study, plan, rp, rates)
     study.append(a.by, "test.run", {"test": a.what, "exit": code, "plan_sha": study.plan_sha(), "figures": drawn,

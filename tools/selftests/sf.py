@@ -3691,6 +3691,19 @@ def selftest() -> int:
                 fn(Path(t).resolve(), check)
             except Exception as e:  # noqa: BLE001
                 check(f"0.60 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+    for fn in globals().get("ROUND_0601", ()):  # factory version 0.60.1: three faults left from earlier rounds
+        kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                fn(Path(t).resolve(), check)
+            except Exception as e:  # noqa: BLE001
+                check(f"0.60.1 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+            finally:
+                if kept_home is None:
+                    os.environ.pop("SCIENCE_FACTORY_HOME", None)
+                else:
+                    os.environ["SCIENCE_FACTORY_HOME"] = kept_home
+                SETTINGS_CLI[:] = []
     for fn in globals().get("ROUND_061", ()):  # factory version 0.61.0: study designs as data
         kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -3703,6 +3716,7 @@ def selftest() -> int:
                     os.environ.pop("SCIENCE_FACTORY_HOME", None)
                 else:
                     os.environ["SCIENCE_FACTORY_HOME"] = kept_home
+                SETTINGS_CLI[:] = []
     for fn in globals().get("ROUND_062", ()):  # factory version 0.62.0: the forecast design
         kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -3715,6 +3729,7 @@ def selftest() -> int:
                     os.environ.pop("SCIENCE_FACTORY_HOME", None)
                 else:
                     os.environ["SCIENCE_FACTORY_HOME"] = kept_home
+                SETTINGS_CLI[:] = []
     for fn in globals().get("ROUND_052", ()):  # factory version 0.52.0: settings in layers
         kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -9541,8 +9556,8 @@ def _selftest_059_run(tmp: Path, check) -> None:
     check("0.59 run: a reader's brief holds the work's library entry, what the paper may rest on it, the routine's pointed questions, where the "
           "note goes, the form of the note and the exact command to end with",
           "Its id: foster2011" in brief and "A passage the library holds, at section 2" in brief and "The analysis plan says of it" in brief
-          and "what was removed?" in brief and f"Write it to {out / 'reading-notes' / 'foster2011.yaml'}" in brief and "evidence:" in brief
-          and f"routine done read-the-works --study {study.d} --step read --item foster2011 --file {out / 'reading-notes' / 'foster2011.yaml'} --by agent:writer" in brief
+          and "what was removed?" in brief and f"Write it to {out / 'routine-read-the-works' / 'foster2011.note.yaml'}" in brief and "evidence:" in brief
+          and f"routine done read-the-works --study {study.d} --step read --item foster2011 --file {out / 'routine-read-the-works' / 'foster2011.note.yaml'} --by agent:writer" in brief
           and "Do not write to the library yourself" in brief and "Your library keeps no text of it" in brief and "with no --study" in brief)
     ok = _routine(study, "done", by="agent:writer", step="read", item="foster2011", file=_write_note(tmp, "n-f", _note("foster2011")))
     # a restart: nothing is kept in memory, so a new command reads the journal and finds the run as it stood
@@ -9553,16 +9568,16 @@ def _selftest_059_run(tmp: Path, check) -> None:
     after = json.loads(buf.getvalue())
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        _routine(study, "next", json=True, resume=True)
+        _routine(study, "next", json=True, resume=["klemes1986"])
     resumed = json.loads(buf.getvalue())
     st2 = run_state(Journal(out, "read-the-works"), Manuscript(out))
     check("0.59 run: after a restart in the middle the journal gives the run as it stood (one note accepted, one reader out, one waiting); next "
-          "hands out the one more the bound allows, and with --resume the reader that returned nothing is handed out again; nothing accepted is lost"
+          "hands out the one more the bound allows, and with --resume naming it the reader that returned nothing is handed out again; nothing accepted is lost"
           + (f" (said: {ok[:200]})" if ok else ""),
           not ok and {i: x["status"] for i, x in st["items"].items()} == {"foster2011": "accepted", "klemes1986": "out", "okafor2019": "waiting"}
-          and [x["item"] for x in after["hand_out"]] == ["okafor2019"] and [x["item"] for x in resumed["hand_out"]] == ["klemes1986", "okafor2019"]
+          and [x["item"] for x in after["hand_out"]] == ["okafor2019"] and [x["item"] for x in resumed["hand_out"]] == ["klemes1986"]
           and st2["items"]["foster2011"]["status"] == "accepted" and st2["items"]["klemes1986"]["handed"] == 2
-          and any(e["kind"] == "run.resumed" and e["data"]["items"] == ["klemes1986", "okafor2019"] for e in Journal(out, "read-the-works").events()))
+          and any(e["kind"] == "run.resumed" and e["data"]["items"] == ["klemes1986"] for e in Journal(out, "read-the-works").events()))
     buf, as_json = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(buf):
         _routine(study, "status")
@@ -9712,7 +9727,7 @@ def _selftest_059_join_and_person(tmp: Path, check) -> None:
           f"accepted notes and never the works ({early[:110]})" + (f" (said: {third[:200]})" if third else ""),
           "waits for every note: 2 of 3 accepted" in early and not third and [(x["step"], x["item"]) for x in handed["hand_out"]] == [("divide", None)]
           and all(str(out / "reading-notes" / f"{i}.yaml") in brief for i in ("foster2011", "klemes1986", "okafor2019"))
-          and "open no work again, search for none and fetch none" in brief and f"--step divide --file {out / 'how-the-results-divide.yaml'} --by agent:writer" in brief)
+          and "open no work again, search for none and fetch none" in brief and f"--step divide --file {out / 'routine-read-the-works' / 'divide.yaml'} --by agent:writer" in brief)
     para = ("The works read here do not disagree about the method. @foster2011 show that the residuals of temperature records follow an ARMA(1,1) model, so "
             "that an interval built on AR(1) is too narrow, and @okafor2019 report a gain of 1.03 once degraded readings are removed and 0.97 with every "
             "reading kept, two values their intervals do not tell apart. What divides the published results is therefore whether readings were removed "
@@ -9778,10 +9793,9 @@ def _selftest_059_join_and_person(tmp: Path, check) -> None:
     with contextlib.redirect_stdout(buf):
         new = _routine(study, "start", works=["foster2011,okafor2019"])
     got = readings_for_the_paper(out)
-    check("0.59 run: once the scientist's word ends a run a new one may start (run 2), and until its own join is accepted the paper reads the "
-          "notes and the paragraph of the run before it" + (f" (said: {new[:200]})" if new else ""),
-          not new and "run 2 of the routine read-the-works started" in buf.getvalue() and run_state(j, m)["run"] == 2
-          and got is not None and got["run"] == 1 and got["confirmed"]["told_by"] == "Ada Scientist" and set(got["notes"]) == {"foster2011", "klemes1986", "okafor2019"})
+    check("0.59 run: once the scientist's word ends a run a new one may start (run 2), and the paper reads the last run alone (the review): "
+          "until run 2's own join is accepted it has no readings to draft from" + (f" (said: {new[:200]})" if new else ""),
+          not new and "run 2 of the routine read-the-works started" in buf.getvalue() and run_state(j, m)["run"] == 2 and got is None)
 
 
 def _selftest_059_counts(tmp: Path, check) -> None:
@@ -10372,6 +10386,175 @@ def _selftest_059_review_l5(tmp: Path, check) -> None:
 ROUND_059 += (_selftest_059_review, _selftest_059_review_l5)
 
 
+def _selftest_059_review_group2(tmp: Path, check) -> None:
+    """The review's group 2. M3: a reader writes its note to a working path in the routine's folder and the tool keeps the accepted one, so a
+    note sent again and refused never overwrites it. M5: an honest note longer than its form asks, or read at two addresses, is accepted
+    with a line saying so. L1: --resume names what a restart ended, and a brief says when its note was refused once. L2: a restart between
+    the library's write and the journal's adds no second reading. The paper reads the last run of read-the-works alone."""
+    study, out = _routine_study(tmp)
+    _routine(study, "start")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        _routine(study, "next", json=True)
+    handed = {x["item"]: Path(x["brief"]).read_text() for x in json.loads(buf.getvalue())["hand_out"]}
+    done = lambda f, item, **k: _routine(study, "done", by="agent:writer", step="read", item=item, file=str(f), **k)  # noqa: E731
+    work, kept = out / "routine-read-the-works" / "foster2011.note.yaml", out / "reading-notes" / "foster2011.yaml"
+    work.parent.mkdir(parents=True, exist_ok=True)
+    work.write_text(yaml.safe_dump(_note("foster2011"), sort_keys=False))
+    ok = done(work, "foster2011")
+    accepted = kept.read_text() if kept.is_file() else ""
+    work.write_text(yaml.safe_dump(_note("foster2011", second_half=""), sort_keys=False))
+    broken = done(work, "foster2011")
+    j, m = Journal(out, "read-the-works"), Manuscript(out)
+    st = run_state(j, m)
+    in_place = done(kept, "foster2011")
+    check("0.59 review M3: the brief names a working path in the routine's folder, the tool keeps the accepted note in reading-notes/, a note sent "
+          "again and refused leaves the accepted one as it was (status: accepted, unchanged), and the kept file is refused as the file sent"
+          f" ({broken[:90]} | {in_place[:110]})" + (f" (said: {ok[:200]})" if ok else ""),
+          f"Write it to {work}" in handed.get("foster2011", "") and f"--file {work} --by agent:writer" in handed.get("foster2011", "")
+          and "where only the tool writes" in handed.get("foster2011", "") and not ok and accepted and "so the one already accepted stands" in broken
+          and kept.read_text() == accepted and st["items"]["foster2011"]["status"] == "accepted" and not st["items"]["foster2011"].get("changed")
+          and "is the file the tool keeps once it accepts an output, and only the tool writes there" in in_place and str(work) in in_place)
+    # L1: klemes1986 is refused once, and a restart ends its agent and no other
+    once = done(_write_note(tmp, "k1", _note("klemes1986", second_half="")), "klemes1986")
+    said = [_routine(study, "next", resume=["foster2011"]), _routine(study, "next", resume=["nobody1999"])]
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        _routine(study, "next", json=True, resume=["klemes1986"])
+    resumed = json.loads(buf.getvalue())
+    brief = Path(resumed["hand_out"][0]["brief"]).read_text() if resumed["hand_out"] else ""
+    check("0.59 review L1: --resume takes back only the items it names, which are out (okafor2019, still out with its reader, is not handed out "
+          f"again); naming one that is not out is refused; the new brief says its note was refused once and why ({[q[:70] for q in said]})",
+          "it may be sent again once" in once and "foster2011 is not out (it stands as: accepted)" in said[0] and "nobody1999 is no item or step of this run" in said[1]
+          and [x["item"] for x in resumed["hand_out"]] == ["klemes1986"] and run_state(j, m)["items"]["okafor2019"]["handed"] == 1
+          and "its note was refused once (`second_half`" in brief and "one more refusal marks it failed" in brief)
+    # M5: an honest note, longer than its form asks and read at two addresses, is accepted with a line saying so
+    long = " ".join([KLEMES_NOTE["concludes"]] + ["The test is put forward as a general idea for judging any model of a record."] * 14)
+    may = " ".join(["cite it for the split-sample test as a published idea"] + ["that holds part of a record out of the fitting"] * 6)
+    two = dict(KLEMES_NOTE, concludes=long, use={"may": may, "may_not": KLEMES_NOTE["use"]["may_not"]},
+               evidence=dict(KLEMES_NOTE["evidence"], address=["https://example.org/klemes", "https://example.org/klemes-copy"]))
+    not_https = reading_note_problems(Library.of_study(study.d).find("klemes1986"), dict(two, evidence=dict(two["evidence"], address=["https://example.org/k", "a copy"])),
+                                      Library.of_study(study.d).entries())[0]
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        ok = done(_write_note(tmp, "k2", two), "klemes1986")
+    rec = j.events()[-1]["data"].get("record") or {}
+    check("0.59 review M5: a note whose `concludes` and use line pass the most their form asks, read at two https addresses, is accepted (not "
+          f"refused, and no try used), and the acceptance and its record say so in a line; an address that is not https is refused ({buf.getvalue()[-260:]})"
+          + (f" (said: {ok[:200]})" if ok else ""),
+          not ok and f"`concludes` has {word_count(long)} words, more than the 150 its form asks" in buf.getvalue() and word_count(long) > 150
+          and f"`use: may` has {word_count(may)} words, more than the 60 its form asks" in buf.getvalue() and "accepted as it is" in buf.getvalue()
+          and len(rec.get("longer_than_asked") or []) == 2 and rec.get("address") == "https://example.org/klemes; https://example.org/klemes-copy"
+          and any("`address` is the address of the page read through the fetch tool" in q for q in not_https))
+    # L2: a restart between the library's write and the journal's acceptance
+    real = Journal.append
+
+    def stops(self, by, model, kind, data):
+        if kind == "output.accepted":
+            raise OSError("the machine stopped")
+        return real(self, by, model, kind, data)
+    Journal.append = stops
+    try:
+        done(_write_note(tmp, "o", dict(OKAFOR_NOTE, work="okafor2019")), "okafor2019")
+    except OSError:
+        pass
+    finally:
+        Journal.append = real
+    first = [r for r in Library.of_study(study.d).find("okafor2019").get("readings") or [] if r.get("note")]
+    again = done(_write_note(tmp, "o", dict(OKAFOR_NOTE, work="okafor2019")), "okafor2019")
+    o = Library.of_study(study.d).find("okafor2019")
+    check("0.59 review L2: a note whose reading the library holds already, because a restart came between the library's write and the "
+          f"journal's, is accepted when sent again and adds no second reading and no second passage" + (f" (said: {again[:200]})" if again else ""),
+          len(first) == 1 and not again and len([r for r in o.get("readings") or [] if r.get("note")]) == 1
+          and len([x for x in o["passages"] if x.get("from") == "a reading note"]) == 1 and run_state(j, m)["items"]["okafor2019"]["status"] == "accepted")
+    # M5 for the join: an honest paragraph longer than its form asks; the join's brief names its working path
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        _routine(study, "next", json=True)
+    join = Path(json.loads(buf.getvalue())["hand_out"][0]["brief"]).read_text()
+    longer = dict(DIVIDES_GOOD, divides=" ".join([DIVIDES_GOOD["divides"]] + ["Whether degraded readings were removed first is what divides them."] * 32))
+    dest = out / "routine-read-the-works" / "divide.yaml"
+    dest.write_text(yaml.safe_dump(longer, sort_keys=False))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        ok = _routine(study, "done", by="agent:writer", step="divide", file=str(dest))
+    check("0.59 review M3 and M5: the join's brief names its working path, and a paragraph longer than its form asks is accepted with a line "
+          f"saying so and kept as how-the-results-divide.yaml ({buf.getvalue()[-200:]})" + (f" (said: {ok[:200]})" if ok else ""),
+          f"--step divide --file {dest} --by agent:writer" in join and not ok and word_count(longer["divides"]) > 350
+          and f"`divides` has {word_count(longer['divides'])} words, more than the 350 its form asks" in buf.getvalue()
+          and (out / "how-the-results-divide.yaml").read_text() == dest.read_text())
+    # the paper reads the last run of read-the-works alone, and never a journal of another name
+    first = readings_for_the_paper(out)
+    shutil.copyfile(j.log, out / "routine-an-old-copy.jsonl")
+    _refusal(manuscript_readings, study, A(by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, they are right."))
+    _routine(study, "start", works=["foster2011,okafor2019"])
+    none_yet = readings_for_the_paper(out)
+    _routine(study, "next")
+    for wid, note in (("foster2011", _note("foster2011", leaves_open="Whether the noise model holds after 2010.")), ("okafor2019", dict(OKAFOR_NOTE, work="okafor2019"))):
+        done(_write_note(tmp, f"r2-{wid}", note), wid)
+    _routine(study, "next")
+    _routine(study, "done", by="agent:writer", step="divide", file=_write_note(tmp, "d2", dict(DIVIDES_GOOD, on_no_side={})))
+    second = readings_for_the_paper(out)
+    check("0.59 review: the paper reads the last run of read-the-works alone: run 1 once its join is accepted, nothing while run 2 has no join "
+          "(another routine's journal beside it is not read), and run 2 once it has",
+          first is not None and first["run"] == 1 and none_yet is None and second is not None and second["run"] == 2
+          and set(second["notes"]) == {"foster2011", "okafor2019"} and second["confirmed"] is None)
+
+
+def _selftest_059_review_l3(tmp: Path, check) -> None:
+    """The review's L3: the scientist may end a run on fewer works: an item that waits to be handed out is left out on their word, which the
+    writer records; it is never handed out, the run goes on with the rest, and --again for it, or --without for an item out with its agent,
+    is refused."""
+    study, out = _routine_study(tmp)
+    _routine(study, "start", factory=str(_routine_factory(tmp, lambda r: r["bounds"].update({"at_once": 2}))))
+    _routine(study, "next")
+    readings = lambda **k: _refusal(manuscript_readings, study, A(by="agent:writer", told_by="Ada Scientist", in_words="Read only the two, please.", **k))  # noqa: E731
+    said = [readings(item="okafor2019", again=True), readings(item="klemes1986", without=True)]
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        left = readings(item="okafor2019", without=True)
+    j, m = Journal(out, "read-the-works"), Manuscript(out)
+    st = run_state(j, m)
+    for wid, note in (("foster2011", _note("foster2011")), ("klemes1986", KLEMES_NOTE)):
+        _routine(study, "done", by="agent:writer", step="read", item=wid, file=_write_note(tmp, f"n-{wid}", note))
+    nxt = io.StringIO()
+    with contextlib.redirect_stdout(nxt):
+        _routine(study, "next", json=True)
+    handed = json.loads(nxt.getvalue())
+    told = m.last("readings.told")
+    check("0.59 review L3: an item that waits to be handed out is left out on the scientist's word, recorded by the writer (standing: told the agent); "
+          "it is never handed out, the join comes once the other notes are accepted, and --again for a waiting item or --without for one out with its "
+          f"agent is refused ({[q[:80] for q in said]})" + (f" (said: {left[:200]})" if left else ""),
+          "okafor2019 is not an item of run 1 of read-the-works that failed" in said[0] and "it stands as: out" in said[1] and not left
+          and "the run goes on without it, and it will not be handed out" in buf.getvalue() and st["items"]["okafor2019"]["status"] == "left out"
+          and told["data"]["failure"] is None and told["data"]["standing"] == TOLD and [(x["step"], x["item"]) for x in handed["hand_out"]] == [("divide", None)]
+          and not any(e["data"].get("item") == "okafor2019" for e in j.events() if e["kind"] == "item.handed-out"))
+
+
+ROUND_059 += (_selftest_059_review_group2, _selftest_059_review_l3)
+
+
+def _selftest_059_opt_in(tmp: Path, check) -> None:
+    """The owner's decision 31: the routine ships opt-in. Nothing starts it: the roles, the skill and the writer's page say that the writer
+    reads the works itself by default, and that the routine runs only when the scientist or the coordinating agent chooses it."""
+    text = lambda *parts: " ".join(FACTORY.joinpath(*parts).read_text().split())  # noqa: E731
+    coord, writer = text("agents", "coordinating", "agent.md"), text("agents", "writer", "agent.md")
+    rtw = text("agents", "writer", "skills", "read-the-works", "SKILL.md")
+    tools = rtw.split("## With the factory's tools")[-1]
+    page = " ".join((REPO / "docs" / "WRITER.md").read_text().split())
+    check("0.59 texts: nothing starts the routine by default: the coordinating agent, the writer, the skill and the writer's page say the writer reads "
+          "the works itself, one after another, and that the routine runs only when the scientist or the coordinating agent chooses it",
+          "Nothing starts it by default: the writer reads the works itself, one after another, unless the scientist or you choose the routine" in coord
+          and "By default you read them yourself, one after another" in writer and "which runs only when the scientist or the coordinating agent chooses it" in writer
+          and "**The whole list in turn**, the usual way" in tools and "sf.py library read <id>" in tools and "sf.py library passage <id>" in tools
+          and "which runs only when the scientist or the coordinating agent chooses it" in tools
+          and "The routine runs only when you or the coordinating agent choose it; by default the writer reads the works itself" in page
+          and "\"paper-drafts/*/reading-notes.md\"" in FACTORY.joinpath("agents", "writer", "agent.md").read_text())
+
+
+ROUND_059 += (_selftest_059_opt_in,)
+
+
 # ---- factory version 0.60.0: rivals in the plan ------------------------------------------------------------------------------------
 RIVALS_TOY = """import hashlib, json, sys
 from pathlib import Path
@@ -10685,6 +10868,288 @@ def _selftest_060_texts(tmp: Path, check) -> None:
 ROUND_060 = (_selftest_060_plan, _selftest_060_table, _selftest_060_page, _selftest_060_top, _selftest_060_texts)
 
 
+# ---- factory version 0.60.1: three faults left from earlier rounds --------------------------------------------------------------------
+MADE_FROM_THE_STUDY = ("import json, pathlib, sys\nsys.dont_write_bytecode = True\nimport registered\nHERE = pathlib.Path(__file__).resolve().parent\n"
+                       "toy = registered.STUDY / 'toy.py'\nn = len(toy.read_text().splitlines())\n"
+                       "(HERE / 'rec.json').write_text(json.dumps({'lines': n}))\n"
+                       "registered.log_variation('the lines of the method', {'lines': n}, record='rec.json', inputs=[str(toy)])\n")
+
+
+MADE_FROM_THE_TOP = ("import json, pathlib, sys\nsys.dont_write_bytecode = True\nimport registered\nHERE = pathlib.Path(__file__).resolve().parent\n"
+                     "shared = registered.TOP / 'methods' / 'shared.txt'\nn = len(shared.read_text())\n"
+                     "(HERE / 'rec2.json').write_text(json.dumps({'chars': n}))\n"
+                     "registered.log_variation('the shared file', {'chars': n}, record='rec2.json', inputs=[str(shared)])\n")
+
+
+def _uv_script(f: Path) -> subprocess.CompletedProcess:
+    env = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip()) and not k.startswith("SF_")}
+    return subprocess.run(["uv", "run", "--no-config", "--no-project", str(f)], cwd=f.parent, capture_output=True, text=True, env=env,
+                          stdin=subprocess.DEVNULL, timeout=600)
+
+
+def _selftest_0601_copied(tmp: Path, check) -> None:
+    """0.60.1, fault 1: a study repository works wherever it is copied. The notebook's helper names the study by its path from the notebook,
+    a variation's inputs inside the repository are logged by their path from the notebook, an old log's absolute paths are found again
+    in the copy when read, and the rebuild repairs a helper that names an old place."""
+    if not shutil.which("uv"):
+        return
+    study = _fresh(tmp / "a" / "studies", "STUDY-CP")
+    _to_registration(study, by="human:throwaway-placeholder")
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
+    cmd_notebook(study, A(by="agent:analyst"))
+    nb = tmp / "a" / "notebooks" / "STUDY-CP"
+    (nb / "made.py").write_text(MADE_FROM_THE_STUDY)
+    ran = _uv_script(nb / "made.py")
+    helper = (nb / "registered.py").read_text()
+    line = json.loads((nb / "runs.jsonl").read_text().splitlines()[-1])
+    check("0.60.1 copied: the helper names the study by its path from the notebook, and a variation's input inside the repository is "
+          "logged by its path from the notebook" + (f" (exit {ran.returncode}: {ran.stderr[-300:]})" if ran.returncode else ""),
+          ran.returncode == 0 and str(tmp / "a") not in helper and line.get("inputs") == [{"path": "../../studies/STUDY-CP/toy.py",
+                                                                                          "sha256": sha_file(study.d / "toy.py")}])
+    (tmp / "a" / "methods").mkdir()
+    (tmp / "a" / "methods" / "shared.txt").write_text("a file of the repository's, outside the study\n")
+    (nb / "made2.py").write_text(MADE_FROM_THE_TOP)
+    ran2 = _uv_script(nb / "made2.py")
+    shutil.copytree(tmp / "a", tmp / "b")
+    shutil.move(str(tmp / "a"), str(tmp / "gone"))  # the old place is no longer there
+    there = Study(tmp / "b" / "studies" / "STUDY-CP")
+    nb2 = tmp / "b" / "notebooks" / "STUDY-CP"
+    ran = _uv_script(nb2 / "made.py")
+    said = _refusal(lambda: notebook_variation(there, "the lines of the method"))
+    check("0.60.1 copied: in the copy the variation runs again, and the tool runs its code again and draws on its record"
+          + (f" (exit {ran.returncode}: {ran.stderr[-300:]}; said: {said[:300]})" if ran.returncode or said else ""),
+          ran.returncode == 0 and not said)
+    said = _refusal(lambda: notebook_variation(there, "the shared file"))
+    check("0.60.1 copied (review L1): a variation that reads a file of the repository through registered.TOP is run again by the tool in the "
+          "copy, its input readable there" + (f" (exit {ran2.returncode}: {ran2.stderr[-300:]}; said: {said[:300]})" if ran2.returncode or said else ""),
+          ran2.returncode == 0 and not said)
+    ran = subprocess.run(["uv", "run", "--no-config", "--script", str(nb2 / "study-cp-notebook.py")], cwd=nb2, capture_output=True, text=True,
+                         stdin=subprocess.DEVNULL, timeout=600, env={k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip()) and not k.startswith("SF_")})
+    check("0.60.1 copied: the copy's notebook reproduces the registered result from the copy" + (f" (exit {ran.returncode}: {(ran.stdout + ran.stderr)[-300:]})" if ran.returncode else ""),
+          ran.returncode == 0 and "Reproduced:" in ran.stdout)
+    lines = (nb2 / "runs.jsonl").read_text().splitlines()
+    old = next(json.loads(x) for x in reversed(lines) if json.loads(x).get("kind") == "variation")
+    old["inputs"] = [{"path": str(tmp / "a" / "studies" / "STUDY-CP" / "toy.py"), "sha256": sha_file(there.d / "toy.py")},
+                     {"path": str(tmp / "a" / "methods" / "shared.txt"), "sha256": sha_file(tmp / "b" / "methods" / "shared.txt")}]
+    old["label"] = "an old line"
+    old["prev"] = sha_text(lines[-1])
+    (nb2 / "runs.jsonl").write_text("\n".join(lines + [json.dumps(old, sort_keys=True)]) + "\n")
+    said = _refusal(lambda: notebook_variation(there, "an old line"))
+    check("0.60.1 copied: an input an older helper logged by its absolute path in the old place is found in the copy when read, wherever "
+          "in the repository it was (review L8)" + (f" (said: {said[:300]})" if said else ""), not said)
+    (tmp / "a" / "studies" / "STUDY-CP").mkdir(parents=True)  # the old place back, its files changed since (review M5)
+    (tmp / "a" / "studies" / "STUDY-CP" / "toy.py").write_text("changed in the other repository\n")
+    (tmp / "a" / "methods").mkdir()
+    (tmp / "a" / "methods" / "shared.txt").write_text("changed in the other repository\n")
+    said = _refusal(lambda: notebook_variation(there, "an old line"))
+    shutil.rmtree(tmp / "a")
+    check("0.60.1 copied (review M5): with the old place there and its files changed, the copy reads its own files, which hold the logged checksums"
+          + (f" (said: {said[:300]})" if said else ""), not said)
+    top = tmp / "b"
+    plan = copy_of(there.plan())
+    plan["roots"] = {"shared": "../../methods"}
+    for t in plan["tests"].values():
+        t["command"] = list(t["command"]) + ["{shared}/run.py", "--with={shared}/x.csv"]
+    argv = registered_command(there, plan, there.events(), top)[0]
+    check("0.60.1 copied (review L5, L7): a path of the registered command inside the repository is written from @TOP@, at a word's start or "
+          "after =, and a path that merely holds the top's text elsewhere is left as it is",
+          argv[-2:] == ["@TOP@/methods/run.py", "--with=@TOP@/methods/x.csv"]
+          and from_top("/mnt" + str(top) + "/x.csv", top) == "/mnt" + str(top) + "/x.csv")
+    check("0.60.1 copied (review L6): an absolute path the command names that is not there is found, @STUDY@ and the words apart",
+          not_there(["@STUDY@/toy.py", "--out=/no/such/place/x.csv", str(there.d), "-v"]) == ["/no/such/place/x.csv"])
+    (nb2 / "registered.py").write_text(re.sub(r"(?m)^STUDY = .*$", f"STUDY = Path({str(tmp / 'a' / 'studies' / 'STUDY-CP')!r})  # read, never written",
+                                              (nb2 / "registered.py").read_text()))
+    broken = _uv_script(nb2 / "made.py")
+    cmd_notebook(there, A(by="agent:analyst"))
+    ran = _uv_script(nb2 / "made.py")
+    check("0.60.1 copied: a helper an older build wrote with the old place's path fails in the copy, and the rebuild repairs it"
+          + (f" (exit {ran.returncode}: {ran.stderr[-300:]})" if ran.returncode else ""),
+          broken.returncode != 0 and ran.returncode == 0 and str(tmp / "a") not in (nb2 / "registered.py").read_text())
+
+
+SCIENTIST_CELL = ('@app.cell\ndef _(mo, output_record):\n    # my variation: the estimate doubled\n    doubled = 2 * output_record["gain"]["estimate"]\n'
+                  '    mo.md(f"doubled: {doubled}")\n    return (doubled,)\n')
+UNPARSABLE_CELL = 'app._unparsable_cell(\n    r"""\n    half done = (\n    """,\n    name="_"\n)\n'
+MARIMO_RESAVE = """# /// script
+# dependencies = ["marimo==0.26.0", "pyyaml"]
+# ///
+import sys
+from pathlib import Path
+from marimo._ast import codegen, load
+from marimo._ast.app import InternalApp
+src, out = Path(sys.argv[1]), Path(sys.argv[2])
+internal = InternalApp(load.load_app(str(src)))
+cm = internal.cell_manager
+kw = dict(codes=list(cm.codes()), names=list(cm.names()), cell_configs=list(cm.configs()), config=internal.config)
+if "header_comments" in codegen.generate_filecontents.__code__.co_varnames:
+    kw["header_comments"] = codegen.get_header_comments(str(src))
+out.write_text(codegen.generate_filecontents(**kw))
+"""
+SCIENTIST_NOTE = '@app.cell\ndef _(mo):\n    mo.md("A note of mine between the tool\'s cells.")\n    return\n'
+
+
+def _selftest_0601_rebuild(tmp: Path, check) -> None:
+    """0.60.1, fault 2: `sf.py notebook` again keeps every cell the scientist added, in place, the header and `app = marimo.App(...)` line as
+    they stood with the packages the tool needs added, and says which cells it kept; a tool's cell whose body was changed is written afresh
+    and the notebook as it stood is kept beside it, named, ignored by git (the review: H1, M2, M3, M6)."""
+    study = _fresh(tmp / "studies", "STUDY-RB")
+    _to_registration(study, by="human:throwaway-placeholder")
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
+    cmd_notebook(study, A(by="agent:analyst"))
+    folder = tmp / "notebooks" / "STUDY-RB"
+    nb = folder / "study-rb-notebook.py"
+    text = nb.read_text()
+    text = text.replace('dependencies = ["marimo', 'dependencies = ["numpy<3", "marimo').replace(', "pyyaml"]', ', "pyyaml==6.0.2"]')
+    text = text.replace("# ///\n", '#\n# [tool.uv]\n# exclude-newer = "2026-12-01T00:00:00Z"\n# ///\n', 1)
+    text = text.replace("app = marimo.App()", 'app = marimo.App(width="medium")')
+    text = text.replace("\n\n@app.cell\ndef _(mo, registered, run):", "\n\n" + SCIENTIST_NOTE + "\n\n@app.cell\ndef _(mo, registered, run):")
+    text = text.replace('\n\nif __name__ == "__main__":', "\n\n" + UNPARSABLE_CELL + "\n\n" + SCIENTIST_CELL + '\n\nif __name__ == "__main__":')
+    nb.write_text(text)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        said = _refusal(cmd_notebook, study, A(by="agent:analyst"))
+    got = nb.read_text()
+    check("0.60.1 rebuild: the scientist's cells stay, each in its place among the tool's, a cell marimo saved as unparsable among them"
+          + (f" (said: {said})" if said else ""),
+          not said and SCIENTIST_CELL.strip() in got and SCIENTIST_NOTE.strip() in got and UNPARSABLE_CELL.strip() in got
+          and got.index("## Not registered") < got.index("A note of mine") < got.index("registered.table(") < got.index("app._unparsable_cell(")
+          < got.index("my variation") < got.index('if __name__ == "__main__":') and got.count("registered.rerun(") == 1)
+    check("0.60.1 rebuild: the header and the App line stay as the scientist set them, pins and settings kept, nothing added that is there",
+          '"numpy<3"' in got and '"pyyaml==6.0.2"' in got and '"pyyaml"' not in got and 'exclude-newer = "2026-12-01T00:00:00Z"' in got
+          and 'app = marimo.App(width="medium")' in got and got.split("# ///")[1].count("marimo==") == 1)
+    check("0.60.1 rebuild: it says which cells of the scientist's it kept, and keeps nothing beside when no tool's cell changed",
+          "kept 3 cell(s) of yours" in out.getvalue() and "my variation: the estimate doubled" in out.getvalue()
+          and not list(folder.glob("*before-rebuild*")))
+    try:
+        ast.parse(got)
+        parsed = True
+    except SyntaxError:
+        parsed = False
+    check("0.60.1 rebuild: the notebook it writes is Python", parsed)
+    with_mine = got.replace("mo.md(registered.table(output_record))", "mine_half = 0.5\n    mo.md(registered.table(output_record))")
+    nb.write_text(with_mine)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        said = _refusal(cmd_notebook, study, A(by="agent:analyst"))
+    kept = folder / "study-rb-notebook.before-rebuild.py"
+    check("0.60.1 rebuild (review M3): an edit inside a tool's cell is not lost: the cell is written afresh, the notebook as it stood is kept "
+          "beside it, named in the line and ignored by git" + (f" (said: {said})" if said else ""),
+          not said and "mine_half" not in nb.read_text() and kept.is_file() and kept.read_text() == with_mine
+          and "study-rb-notebook.before-rebuild.py" in out.getvalue() and "the output record" in out.getvalue()
+          and "study-rb-notebook.before-rebuild*.py" in (folder / ".gitignore").read_text())
+    if shutil.which("uv"):  # review H1: marimo's own save of the notebook is no change of the scientist's
+        (tmp / "resave.py").write_text(MARIMO_RESAVE)
+        saved = tmp / "saved.py"
+        env = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip()) and not k.startswith("SF_")}
+        ran = subprocess.run(["uv", "run", "--no-config", "--script", str(tmp / "resave.py"), str(nb), str(saved)], capture_output=True, text=True,
+                             env=env, stdin=subprocess.DEVNULL, timeout=600)
+        if saved.is_file():
+            nb.write_text(saved.read_text())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            said = _refusal(cmd_notebook, study, A(by="agent:analyst"))
+        check("0.60.1 rebuild (review H1): after marimo itself saves the notebook, the rebuild sees no change of a tool's cell and keeps the cells"
+              + (f" (exit {ran.returncode}: {ran.stderr[-300:]}; said: {said})" if ran.returncode or said else ""),
+              ran.returncode == 0 and saved.read_text() != got and not said and "differed" not in out.getvalue()
+              and "kept 3 cell(s) of yours" in out.getvalue() and not (folder / "study-rb-notebook.before-rebuild-2.py").exists())
+
+
+
+def _selftest_0601_start_again(tmp: Path, check) -> None:
+    """0.60.1, fault 3: a paper starts again on the scientist's word, told to the agent; the versions git holds from before it are not read as
+    theirs for the new paper, nothing is deleted from history, and a paper folder found gone is said, with what to do (and the review: H2,
+    H3, M1, M4, L2, L5)."""
+    study, out = _writer_study(tmp, git_repo=True, place=False)
+    said = _refusal(manuscript_start_again, study, A(by="agent:writer", told_by="Ada Scientist", in_words="Start the paper again from nothing please."))
+    check("0.60.1 start again (review L5): with no earlier draft in git there is nothing to start again from, and nothing is recorded",
+          "nothing to start again from" in said and not Manuscript(out).last("started.again"))
+    (tmp / "roles-good.yaml").write_text(yaml.safe_dump(ROLES_GOOD))
+    manuscript_place(study, A(by="agent:writer", file=str(tmp / "roles-good.yaml")))
+    manuscript_place(study, A(by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, those roles and readings are right."))
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v1", PAPER_WORDS_GOOD)))
+    _git_commit(tmp, "The Writer Agent")
+    carried = "One synthetic year cannot say whether the toy method helps."
+    (out / "draft.md").write_text((out / "draft.md").read_text().replace(carried, "One synthetic year cannot say much at all about the toy method."))
+    _git_commit(tmp, "Ada Scientist")
+    said = said or _refusal(manuscript_revise, study, A(by="agent:writer"))
+    _git_commit(tmp, "The Writer Agent")
+    last_state = subprocess.run(["git", "-C", str(tmp), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    early = _refusal(manuscript_start_again, study, A(by="agent:writer", told_by="Ada Scientist", in_words="Start the paper again from nothing please."))
+    check("0.60.1 start again: while the paper's folder holds its manuscript log, starting again is refused, saying the scientist deletes it in git"
+          + (f" (first: {said})" if said else ""), not said and "the scientist deletes the folder in git" in early and "git rm" not in early)
+    shutil.rmtree(out)
+    _git_commit(tmp, "Ada Scientist")
+    gone = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True))
+    check("0.60.1 start again: a paper folder found gone, with versions of its draft in git, is said, with both ways on: put it back as it last "
+          "stood (review M1: the commit that holds its last manuscript log), or start again on the scientist's word",
+          "was here before" in gone and f"git checkout {last_state[:12]} -- paper-drafts/STUDY-PD" in gone and "manuscript start-again" in gone
+          and not out.exists())
+    said = _refusal(manuscript_place, study, A(by="agent:writer", file=str(tmp / "roles-good.yaml")))
+    check("0.60.1 start again (review H2): the writer's first step of any kind in the gone folder is refused the same way, and writes no log",
+          "was here before" in said and not (out / MANUSCRIPT_LOG).exists())
+    said = _refusal(manuscript_start_again, study, A(by="agent:writer", in_words="Start the paper again please."))
+    check("0.60.1 start again (review L5): the steer needs the scientist's name in words", "--told-by" in said and not (out / MANUSCRIPT_LOG).exists())
+    check("0.60.1 start again: the steer is the writer's to record, never typed as a person",
+          "agent:writer" in _refusal(manuscript_start_again, study, A(by="human:throwaway-placeholder", told_by="Ada Scientist", in_words="Start the paper again please.")))
+    out.mkdir()
+    (out / "draft.md").write_text("# My own draft\n\nA paragraph typed this morning and not yet committed.\n")
+    said = _refusal(manuscript_start_again, study, A(by="agent:writer", told_by="Ada Scientist", in_words="Start the paper again from my text."))
+    check("0.60.1 start again (review H3): refused while a draft.md is in the folder, saying to move it out and paste what they keep into the new draft",
+          "move it out" in said and (out / "draft.md").read_text().startswith("# My own draft") and not (out / MANUSCRIPT_LOG).exists())
+    shutil.rmtree(out)
+    said = _refusal(manuscript_start_again, study, A(by="agent:writer", told_by="Ada Scientist", in_words="Start the paper again from nothing please."))
+    e = Manuscript(out).last("started.again") or {}
+    check("0.60.1 start again: recorded in the new manuscript log in the scientist's words, with the commit before which git's versions are the "
+          "earlier paper's" + (f" (said: {said})" if said else ""),
+          not said and e.get("data", {}).get("told_by") == "Ada Scientist" and e["data"].get("said") == "Start the paper again from nothing please."
+          and e["data"].get("standing") == TOLD and len(e["data"].get("after_commit") or "") == 40 and e["data"].get("earlier_versions") == 2)
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True))
+    _git_commit(tmp, "The Writer Agent")
+    said = said or _refusal(manuscript_revise, study, A(by="agent:writer"))
+    yours = [x for x in Manuscript(out).events() if x["kind"] == "version.yours"]
+    check("0.60.1 start again: the new paper's skeleton is written and none of the earlier paper's versions is read as the scientist's" + (f" (said: {said[:300]})" if said else ""),
+          not said and not yours)
+    (out / "draft.md").write_text((out / "draft.md").read_text() + "\n" + carried + "\n\nA line of mine in the new paper, written today for it.\n")
+    _git_commit(tmp, "Ada Scientist")
+    said = _refusal(manuscript_revise, study, A(by="agent:writer"))
+    yours = [x for x in Manuscript(out).events() if x["kind"] == "version.yours"]
+    history = subprocess.run(["git", "-C", str(tmp), "log", "--format=%H", "--", "paper-drafts/STUDY-PD/draft.md"], capture_output=True, text=True).stdout.split()
+    check("0.60.1 start again: the scientist's edit to the new paper is theirs, and git's history still holds every earlier version" + (f" (said: {said[:300]})" if said else ""),
+          not said and len(yours) == 1 and yours[0]["data"]["author"] == "Ada Scientist" and len(history) >= 5)
+    prov = (out / PROVENANCE_FILE).read_text() if (out / PROVENANCE_FILE).is_file() else ""
+    rows = {ln.split(" | ")[0][2:21]: ln for ln in prov.splitlines() if ln.startswith("| ")}
+    check("0.60.1 start again (review M4): a paragraph the writer drafted in the earlier paper, carried into the new one, keeps its origin there "
+          "and is named as carried over; the scientist's new line is theirs",
+          f"{DRAFTED} (carried over from the earlier paper)" in rows.get(carried[:19], "") and YOURS in rows.get("A line of mine in t", "")
+          and "## Started again" in prov and "as Ada Scientist told the agent" in prov)
+    _git_commit(tmp, "The Writer Agent")
+    shallow = tmp / "shallow"
+    subprocess.run(["git", "clone", "-q", "--depth", "1", f"file://{tmp}", str(shallow)], capture_output=True)
+    there = Study(shallow / "studies" / "STUDY-PD")
+    said = _refusal(manuscript_revise, there, A(by="agent:writer")) if there.d.is_dir() else "no clone"
+    check("0.60.1 start again (review L2): in a shallow clone the boundary is not there, and the refusal says to fetch the whole history",
+          "git fetch --unshallow" in said)
+
+
+
+def _selftest_0601_texts(tmp: Path, check) -> None:
+    """The texts of 0.60.1: in the pages a scientist reads, the copy, the rebuild and starting a paper again are said."""
+    def text(rel: str) -> str:
+        return " ".join((FACTORY.parent / rel).read_text().split())
+    writer = text("docs/WRITER.md")
+    check("0.60.1 texts: the writer's page says how a paper starts again", "manuscript start-again" in writer)
+    check("0.60.1 texts: the scientists' page says the notebook keeps their cells and a copied repository works",
+          "keeps the cells you added" in text("docs/FOR-SCIENTISTS.md") and "copied" in text("docs/FOR-SCIENTISTS.md")
+          and "kept beside it" in text("docs/FOR-SCIENTISTS.md"))
+    check("0.60.1 texts (review L4): the writer's agent text, the skill revise-with-you and the tool's help name start-again, and the help "
+          "names readings and stands",
+          "manuscript start-again" in text("factory/agents/writer/agent.md") and "start-again" in text("factory/agents/writer/skills/revise-with-you/SKILL.md")
+          and all(w in text("tools/sf.py").split("'manuscript':")[1].split("'referee':")[0] for w in ("`start-again`", "`readings`", "`stands`")))
+
+
+ROUND_0601 = (_selftest_0601_copied, _selftest_0601_rebuild, _selftest_0601_start_again, _selftest_0601_texts)
+
+
 # ---- factory version 0.61.0: study designs as data ---------------------------------------------------------------------------------
 # A fixture design, the only one stage 1 has: the factory ships none yet. It is written into a copy of the factory (designs/trial.yaml),
 # or listed under `designs` in a layer of the settings, and a study is pointed at that copy.
@@ -10698,8 +11163,7 @@ TRIAL_DESIGN = {
     "cases": [{"id": "Reference error", "asks": "a known error in the reference put in", "missing": "refused"},
               {"id": "representativeness", "asks": "a point value set against an area's mean", "missing": "flagged"}],
     "words": {"name": "a fixture trial", "request": "A fixture trial checks a gain against a reference record whose own error is known.",
-              "result_page": {"estimate": "an estimate against the reference, with no verdict"}},
-    "genre": "trend-detection-letter"}
+              "result_page": {"estimate": "an estimate against the reference, with no verdict"}}}
 DESIGN_TOY = RIVALS_TOY.replace('"computed_over": ["kind", "edge-low", "edge-high", "far"]',
                                 '"computed_over": (json.loads((here / "cases.json").read_text()) if (here / "cases.json").exists() else ["kind", "far"])')
 DESIGN_PARTS = {"product": "The gain record, version 2.", "reference": "The reference record, with its own error of 0.01.",
@@ -10751,9 +11215,9 @@ def _selftest_061_plan(tmp: Path, check) -> None:
           check_plan(plain.plan(), plain) == [] and design_notes(plain.plan(), plain) == [])
     check("0.61 plan: a plan of the fixture design with its parts passes the plan check", problems() == "")
     check("0.61 plan: `design_parts` without `design` is refused", "it needs `design`" in problems(lambda p: p.pop("design")))
-    said = problems(lambda p: p.update(design="validation"))
+    said = problems(lambda p: p.update(design="no-such-design"))
     check(f"0.61 plan: an unknown design is refused with the list of known ones ({said[:140]})",
-          "`validation` is not a design this factory knows" in said and "the known designs are " in said and "`trial` (the factory)" in said)
+          "`no-such-design` is not a design this factory knows" in said and "the known designs are " in said and "`trial` (the factory)" in said)
     check("0.61 plan: a part the design does not have is refused, naming its parts",
           "`design_parts.version`: not a part of the design `trial` (its parts: product, reference, conditions, fixed_on)" in problems(
               lambda p: p["design_parts"].update(version="2")))
@@ -10820,26 +11284,38 @@ def _selftest_061_request(tmp: Path, check) -> None:
     refuses the request, and the test says so first; a flagged one is a line of the request, as a flagged part is; the request shows the
     design's words and the genre it suggests; the manifest binds the design, so a change after the request is named."""
     fac = _design_factory(tmp, "ds-req")
-    s = _design_study(tmp, "ds-req-none", fac, cases=["kind", "representativeness"])
+    s = _design_study(tmp, "ds-req-none", fac, cases=["kind", "reference-error", "representativeness"])
+    said = _refusal(cmd_test, s, A(what="simulation-study", by="agent:analyst"))
+    run = s.last("test.run")
+    check(f"0.61 request (the review's M1): a run whose output record misses a case the design refuses without fails before any case is fixed ({said[:100]})",
+          "the design `trial` needs these cases" in said and "\"Reference error\"" in said and run["data"]["exit"] == 92
+          and not run["data"].get("cases") and cases_fixing_run(s.events()) is None)
+    (s.d / "cases.json").write_text(json.dumps(["kind", "reference error", "representativeness"]))
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         said = _tested_request(s)
-    check(f"0.61 request: a case the design refuses without, named in no `computed_over`, refuses the request, and the test says so ({said[:100]})",
-          "the design `trial` needs its simulation study to hold these cases" in said and "\"Reference error\"" in said
-          and "design: the request to register will be refused" in buf.getvalue())
+    check(f"0.61 request (M1): the names put right, the next run passes and the request is written, with no change of cases recorded ({said[:100]})",
+          said == "" and not any(e["kind"] == "criteria.changed" for e in s.events()) and "Changed after the simulation study" not in
+          (s.d / "registration-request" / "EVIDENCE.md").read_text())
+    s = _design_study(tmp, "ds-req-flag", fac, cases=["kind", "reference error"])
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        cmd_test(s, A(what="simulation-study", by="agent:analyst"))
+    check("0.61 request (M7): after a passing run, the test prints each flagged case its record does not name",
+          "design: the request to register will ask the person about these cases of the design `trial`" in buf.getvalue()
+          and "\"representativeness\"" in buf.getvalue())
     s = _design_study(tmp, "ds-req-some", fac, cases=["kind", "REFERENCE   error"], parts={k: v for k, v in DESIGN_PARTS.items() if k != "conditions"})
     said = _tested_request(s)
     ev = (s.d / "registration-request" / "EVIDENCE.md").read_text() if not said else ""
     sect = ev.split("## The study's design\n\n")[1].split("\n## ")[0] if "## The study's design" in ev else ""
-    check(f"0.61 request: the request has a section on the design: its words, each part stated or not, each case found or not, the genre it suggests ({said[:100]})",
+    check(f"0.61 request: the request has a section on the design: its words, each part stated or not, each case found or not ({said[:100]})",
           "**A fixture trial** (`trial`, from the factory, `factory/designs/trial.yaml`)." in sect
           and "A fixture trial checks a gain against a reference record whose own error is known." in sect
           and "- The product and its version (`product`): The gain record, version 2." in sect
           and "- **Not stated:** the conditions reported separately (`conditions`)." in sect
-          and "The simulation study holds the case \"Reference error\"" in sect
+          and "The simulation study names the case \"Reference error\" for its primary item" in sect
           and "- **Not in the simulation study:** the case \"representativeness\"" in sect
-          and "an estimate as \"an estimate against the reference, with no verdict\"" in sect
-          and "Its paper is usually a trend-detection letter (`outputs.paper_draft.genre: trend-detection-letter`)" in sect)
+          and "an estimate as \"an estimate against the reference, with no verdict\"" in sect and "paper is usually" not in sect)
     m = json.loads((s.d / "registration-request" / "manifest.json").read_text()) if not said else {}
     check("0.61 request: the manifest binds the design by name, where it comes from and checksum",
           (m.get("design") or {}).get("name") == "trial" and (m.get("design") or {}).get("from") == "factory" and len(str((m.get("design") or {}).get("sha256"))) == 64)
@@ -10853,8 +11329,8 @@ def _selftest_061_request(tmp: Path, check) -> None:
           any(q.startswith("the study's design (the request binds `trial` from the factory") for q in differs))
     plain = _design_study(tmp, "ds-req-plain", fac, design=None)
     _tested_request(plain)
-    check("0.61 request: a plan that names no design says so in one line, and its manifest binds none",
-          "The plan names no design (`design`): it is checked as any plan is." in (plain.d / "registration-request" / "EVIDENCE.md").read_text()
+    check("0.61 request (the review's removals): a plan that names no design has no section on designs, and its manifest binds none",
+          "design" not in (plain.d / "registration-request" / "EVIDENCE.md").read_text().casefold().replace("designs as data", "")
           and json.loads((plain.d / "registration-request" / "manifest.json").read_text()).get("design") is None)
 
 
@@ -10880,8 +11356,8 @@ def _selftest_061_page(tmp: Path, check) -> None:
           and result_page_problems(s, s.plan(), s.events(), page, output_settings_of()) == [])
     facts = paper_facts(s, s.plan(), s.events())
     d = facts["results"]["design"]
-    check("0.61 page: the fact sheet carries the design, its words for the verdict and the genre it suggests, which it does not set",
-          d["name"] == "trial" and d["genre_suggested"] == "trend-detection-letter" and d["verdict_words"].get("estimate") and not facts.get("genre"))
+    check("0.61 page: the fact sheet carries the design and its words for the verdict",
+          d["name"] == "trial" and d["verdict_words"].get("estimate") and "genre_suggested" not in d)
     plain = _design_study(tmp, "ds-page-plain", fac, design=None)
     _to_registration(plain)
     check("0.61 page: a plan of no design registers no design, and its fact sheet says none was named",
@@ -10897,6 +11373,243 @@ def _selftest_061_page(tmp: Path, check) -> None:
 
 
 ROUND_061 = (_selftest_061_plan, _selftest_061_layers, _selftest_061_request, _selftest_061_page)
+
+
+# ---- factory version 0.61.0, stage 2: the validation design --------------------------------------------------------------------------
+VALIDATION_PARTS = {"product": "The gain record, version 2.", "reference": "The reference record of the same gain.",
+                    "reference_uncertainty": ["the reference's stated error", "the spread between its two calibrations"],
+                    "match_up": "Each day of the product paired with the same day of the reference; days the reference flags are screened out.",
+                    "primary_metric": "the gain, product over reference", "other_metrics": ["the daily scatter"],
+                    "conditions": ["cold days", "warm days"], "tuned_on_reference": "No: the product was calibrated in the laboratory only."}
+VALIDATION_CASES = ["kind", "known error", "Reference error", "representativeness"]
+
+
+def _validation_study(tmp: Path, name: str, kind: str = "estimate", parts=None, cases=None) -> Study:
+    """A study of the shipped validation design: an estimate on the rivals' toy, or a confirmatory plan on the gain toy."""
+    if kind == "estimate":
+        study = _rivals_study(tmp, name, rivals=False)
+        (study.d / "toy.py").write_text(DESIGN_TOY)
+    else:
+        study = _fresh(tmp, name)
+        (study.d / "toy.py").write_text(TOY.replace("POWER", "0.9").replace("TESTED", "None").replace(
+            '"computed_over": ["kind", "edge-low", "edge-high", "far"]',
+            '"computed_over": (json.loads((here / "cases.json").read_text()) if (here / "cases.json").exists() else ["kind"])'))
+    (study.d / "cases.json").write_text(json.dumps(VALIDATION_CASES if cases is None else cases))
+    plan = study.plan()
+    plan["design"] = "validation"
+    plan["design_parts"] = copy_of(VALIDATION_PARTS if parts is None else parts)
+    if kind != "estimate":
+        plan["design_parts"].update(requirement="The gain lies within 0.95 to 1.05 of the reference.", requirement_from="The maker's specification.")
+    study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    return study
+
+
+def _selftest_061_validation_plan(tmp: Path, check) -> None:
+    """The validation design (0.61.0), the plan check: it ships as a file of the factory and passes the validator; a plan of it states the
+    product, the reference and its uncertainty (each term), the match-up rule, one primary metric, the conditions, whether the product was
+    tuned on the reference and the reference held out; one that decides names its requirement and where it comes from, an estimate names
+    none, and the primary metric is not among the others."""
+    v = _validation_study(tmp, "vd-estimate")
+    known, _ = designs_known(v)
+    check("0.61 validation plan: the validation design ships in the factory, of the design's form",
+          known.get("validation", {}).get("from") == "factory" and common.design_problems(known["validation"]["body"]) == []
+          and not any("validation" in q for q in definition_tool().validate(FACTORY)[0]))
+    check("0.61 validation plan: a validation registered as an estimate, with every part but the requirement, passes", check_plan(v.plan(), v) == [])
+    c = _validation_study(tmp, "vd-decides", kind="confirmatory")
+    check("0.61 validation plan: a validation that decides, with its requirement and where it comes from, passes", check_plan(c.plan(), c) == [])
+
+    def said(study, change) -> str:
+        plan = study.plan()
+        change(plan)
+        return "; ".join(design_plan_problems(plan, study) + validation_plan_problems(plan, study))
+    check("0.61 validation plan: the reference's uncertainty is refused when missing, and taken as a list of terms",
+          "`design_parts.reference_uncertainty`: missing" in said(v, lambda p: p["design_parts"].pop("reference_uncertainty"))
+          and "as a list" in said(v, lambda p: p["design_parts"].update(reference_uncertainty="the stated error")))
+    check("0.61 validation plan: the match-up rule, the primary metric, the conditions and the tuning are each refused when missing",
+          all(f"`design_parts.{k}`: missing" in said(v, lambda p, k=k: p["design_parts"].pop(k))
+              for k in ("match_up", "primary_metric", "conditions", "tuned_on_reference")))
+    check("0.61 validation plan: a validation that decides with no requirement, or no source for it, is refused, pointing to the estimate",
+          "a validation that decides names the requirement that counts as success" in said(c, lambda p: p["design_parts"].pop("requirement"))
+          and "(`study_kind: estimate`)" in said(c, lambda p: p["design_parts"].pop("requirement_from"))
+          and "names where the requirement comes from" in said(c, lambda p: p["design_parts"].pop("requirement_from")))
+    check("0.61 validation plan: a validation registered as an estimate that names a requirement is refused",
+          "registered as an estimate gives no verdict, so it names no requirement" in said(v, lambda p: p["design_parts"].update(requirement="within 1 percent")))
+    check("0.61 validation plan: the primary metric listed again among the others is refused (one primary, fixed first)",
+          "holds the primary metric again" in said(v, lambda p: p["design_parts"].update(other_metrics=["the daily scatter", "The gain,  product over reference"])))
+
+
+def _selftest_061_validation_record(tmp: Path, check) -> None:
+    """The validation design (0.61.0) before and after the registration: its three cases (a known error, the reference's error,
+    representativeness) refuse the request when one is missing; the request says which way the validation reads; the result page reads
+    the estimate with no verdict, or the primary rule's outcome as meets the requirement, does not meet it or cannot tell."""
+    for missing in ("known error", "Reference error", "representativeness"):
+        s = _validation_study(tmp, f"vd-no-{missing.split()[0].lower()}", cases=[c for c in VALIDATION_CASES if c != missing])
+        got = _refusal(cmd_test, s, A(what="simulation-study", by="agent:analyst"))
+        check(f"0.61 validation record: a simulation study without the case \"{missing.lower()}\" fails, and so no request is written ({got[:90]})",
+              "the design `validation` needs these cases" in got and missing.lower() in got.lower() and not (s.d / "registration-request").exists())
+    v = _validation_study(tmp, "vd-est-request")
+    got = _tested_request(v)
+    sect = (v.d / "registration-request" / "EVIDENCE.md").read_text().split("## The study's design\n\n")[1].split("\n## ")[0] if not got else ""
+    check(f"0.61 validation record: the request of an estimate says plainly it has no requirement and so no verdict, and does not ask why ({got[:90]})",
+          "**No requirement.** The plan names none, so this validation is an estimate with no verdict" in sect
+          and "(`requirement`)" not in sect and "(`requirement_from`)" not in sect
+          and "- The reference's own uncertainty, each term of it (the reference is not the truth) (`reference_uncertainty`): the reference's stated error; "
+          "the spread between its two calibrations" in sect and "The simulation study names the case \"reference error\" for its primary item" in sect)
+    _to_registration(v)
+    cmd_unblind(v, A(test="held-out", by="agent:coordinating"))
+    line = estimate_sentence(v, v.plan(), v.events())
+    check("0.61 validation record: the result page of a validation with no requirement reads an estimate with no verdict, and says why",
+          line.endswith("; an estimate with no verdict: no requirement is judged here."))
+    c = _validation_study(tmp, "vd-dec-request", kind="confirmatory")
+    got = _tested_request(c)
+    text = (c.d / "registration-request" / "EVIDENCE.md").read_text() if not got else ""
+    check(f"0.61 validation record: the request of a validation that decides names its requirement and its source ({got[:90]})",
+          "**The requirement.** The gain lies within 0.95 to 1.05 of the reference (from: The maker's specification)." in text)
+    _to_registration(c)
+    cmd_unblind(c, A(test="held-out", by="agent:coordinating"))
+    outcome = (c.last("unblinding.finished")["data"].get("outcomes") or {}).get("r")
+    line = estimate_sentence(c, c.plan(), c.events())
+    words = {"supported": "meets the requirement", "refuted": "does not meet it", "inconclusive": "cannot tell"}
+    check(f"0.61 validation record: the result page gives the primary rule's outcome ({outcome}) in the design's words",
+          outcome in words and line.endswith(f"under the registered rule r: {words[outcome]}.")
+          and all(design_verdict_words(c, k) == w for k, w in words.items()))
+
+
+def _selftest_061_validation_texts(tmp: Path, check) -> None:
+    """The validation design (0.61.0) in the texts: the analyst's kinds of question name it, the plan template and the analyst's planning text
+    name designs, and the review's skill asks the design's three red-team questions."""
+    kinds = yaml.safe_load((FACTORY / "templates" / "kinds-of-question.yaml").read_text())["kinds"]
+    text = lambda rel: (FACTORY / rel).read_text()  # noqa: E731
+    check("0.61 validation texts: the kinds of question name the validation design where it fits",
+          any(k.get("design") == "validation" for k in kinds) and all(k.get("design") in {None} | {f.stem for f in (FACTORY / "designs").glob("*.yaml")} for k in kinds))
+    check("0.61 validation texts: the template and the analyst name the design; the review asks of the reference's uncertainty, the tuning and one metric",
+          "design: validation" in text("templates/analysis-plan.yaml") and "design: validation" in text("agents/analyst/agent.md")
+          and all(w in text("agents/review/skills/review-work/SKILL.md") for w in ("reference is not the truth", "tuned", "one primary metric")))
+
+
+ROUND_061 += (_selftest_061_validation_plan, _selftest_061_validation_record, _selftest_061_validation_texts)
+
+
+def _selftest_061_review(tmp: Path, check) -> None:
+    """After the review of 0.61.0: the requirement held beside its rule (H1), a validation's page says its requirement (M4), the design's
+    verdict words kept out of an estimate (M3), the cases of the primary item only (M2), one primary (M5), and the smaller points."""
+    c = _validation_study(tmp, "rv-h1", kind="confirmatory")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        cmd_check_plan(c, A(by="agent:analyst"))
+    check("0.61 review H1: check-plan notes a requirement whose words name no number the primary rule decides at",
+          "plan check: note: the requirement's words name no number the primary rule `r` decides at (it reads meets the requirement when "
+          "gain.ci_low >= 0.9 and gain.ci_high <= 1.1)" in buf.getvalue())
+    plan = c.plan()
+    plan["design_parts"]["requirement"] = "The gain lies within 0.9 to 1.1 of the reference."
+    plan["rivals"] = [{"id": "meets", "says": "The product meets its requirement as the maker wrote it.", "predicts": {"of": "headline", "between": [0.95, 1.05]}}]
+    c.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    notes = validation_notes(c.plan(), c)
+    check("0.61 review H1: a requirement naming the rule's thresholds is not noted; a rival whose range ends where the rule does not decide is",
+          not any("name no number" in n for n in notes) and any("the rival `meets` predicts a range that ends at 0.95 and 1.05" in n for n in notes))
+    c = _validation_study(tmp, "rv-h1-request", kind="confirmatory")
+    got = _tested_request(c)
+    text = (c.d / "registration-request" / "EVIDENCE.md").read_text() if not got else ""
+    check(f"0.61 review H1: the request's requirement line says the rule beside the words, and repeats the note ({got[:80]})",
+          "The result page reads meets the requirement when gain.ci_low >= 0.9 and gain.ci_high <= 1.1; does not meet it when gain.ci_high < 0.9 "
+          "or gain.ci_low > 1.1; and cannot tell otherwise, as the primary rule `r` decides." in text
+          and "**Note.** The requirement's words name no number the primary rule `r` decides at" in text)
+    _to_registration(c)
+    cmd_unblind(c, A(test="held-out", by="agent:coordinating"))
+    (tmp / "f-rv.md").write_text(PRACTICE_WORDS + "\n\n" + HS + "\n")
+    cmd_attach(c, A(by="agent:analyst", file=str(tmp / "f-rv.md")))
+    _result_page(c, tmp)
+    page = (c.d / RESULT_FILE).read_text()
+    line = "**The requirement.** The gain lies within 0.95 to 1.05 of the reference (from: The maker's specification)."
+    check("0.61 review M4: the page of a validation that decides says its requirement and where it comes from, a tool line outside the words and "
+          "numbers, and a page without it is refused",
+          line in page.splitlines() and result_page_problems(c, c.plan(), c.events(), page, output_settings_of()) == []
+          and any("the tool's line on the requirement" in q for q in result_page_problems(
+              c, c.plan(), c.events(), "\n".join(ln for ln in page.splitlines() if ln != line), output_settings_of())))
+    v = _validation_study(tmp, "rv-m3")
+    _to_registration(v)
+    cmd_unblind(v, A(test="held-out", by="agent:coordinating"))
+    (tmp / "f-m3.md").write_text(PRACTICE_WORDS + "\n\n" + ESTIMATE_WORDS + "\n\nThe gain is 1.02 times the reference, with a 95 percent interval "
+                                 "from 0.98 to 1.06.\n\nThe product meets the requirement for regional stability.\n")
+    said = _refusal(cmd_attach, v, A(by="agent:analyst", file=str(tmp / "f-m3.md")))
+    check(f"0.61 review M3: an estimate's finding that gives a verdict in the design's words is refused ({said[:90]})",
+          "uses the words of one" in said and "meets the requirement" in said)
+    (tmp / "f-m3.md").write_text(PRACTICE_WORDS + "\n\n" + ESTIMATE_WORDS + "\n\nThe gain is 1.02 times the reference, with a 95 percent interval "
+                                 "from 0.98 to 1.06.\n")
+    cmd_attach(v, A(by="agent:analyst", file=str(tmp / "f-m3.md")))
+    words = copy_of(RESULT_WORDS)
+    words["means"] = "Over the held-out days the product does not meet it, as the interval shows plainly."
+    said = _refusal(_result_page, v, tmp, words)
+    check(f"0.61 review M3: an estimate's page whose words give a verdict in the design's words is refused ({said[:90]})",
+          "in the design's words: \"does not meet it\"" in said)
+    check("0.61 review M3: the skills that write the page and the paper read the design's words, and give none for an estimate",
+          "in the design's words either" in (FACTORY / "agents/analyst/skills/write-the-result-page/SKILL.md").read_text()
+          and "`results.design`" in (FACTORY / "agents/writer/skills/draft-from-facts/SKILL.md").read_text())
+    two = _validation_study(tmp, "rv-m5", kind="estimate")
+    plan = two.plan()
+    plan["estimates"].append(dict(copy_of(plan["estimates"][0]), id="e2"))
+    check("0.61 review M5: a validation with two items of role primary is refused",
+          "a validation has one primary metric, and 2 items are of role primary (e, e2)" in "; ".join(validation_plan_problems(plan, two)))
+    plan["estimates"][1]["role"] = "secondary"
+    plan["estimates"][1]["coverage_evidence"] = dict(plan["estimates"][1]["coverage_evidence"], path="estimates.e2")
+    sec = {"estimates": {"e": {"coverage_when_true": 0.94, "computed_over": ["kind"]},
+                         "e2": {"coverage_when_true": 0.94, "computed_over": ["known error", "reference error", "representativeness"]}}}
+    rep2 = design_case_report(plan, sec, two)
+    check("0.61 review M2: a case only a secondary item's block names is not found; the primary item's block is the one read",
+          [c["id"] for c in rep2["refused"]] == ["known error", "reference error", "representativeness"] and not rep2["found"])
+    fac = _design_factory(tmp, "rv-l")
+    s = _design_study(tmp, "rv-l1", fac)
+    plan = s.plan()
+    plan["design"] = None
+    check("0.61 review L1: `design` left empty says what it takes, not that the plan could not be read",
+          "`design`: the design's name; leave the key out" in "; ".join(check_plan(plan, s)))
+    bad = copy_of(TRIAL_DESIGN)
+    bad["parts"][0]["form"] = ["list"]
+    bad["study_kinds"] = [["estimate"]]
+    check("0.61 review L2: a design whose form or kinds are lists is refused in words, not with a traceback",
+          any("`form` is one of" in q for q in common.design_problems(bad)) and any("`study_kinds`" in q for q in common.design_problems(bad)))
+    st = settings_tool()
+    os.environ[st.HOME_VARIABLE] = str(tmp / "home-rv")
+    g = _design_factory(tmp, "rv-l3", where="group", design=dict(copy_of(TRIAL_DESIGN), words={"name": "x"}))
+    found = definition_tool().validate(g)[0]
+    check("0.61 review L3: a group's malformed design that no plan names is refused by the validator",
+          any(q.startswith("settings: the group layer's design `trial`") and "`request` is a paragraph" in q for q in found))
+    g = _design_factory(tmp, "rv-l4", where="group")
+    s = _design_study(tmp, "rv-l4-study", g)
+    check("0.61 review L4: a layer's design is cited by its file's name in the repository, never a path of this machine",
+          design_of_plan(s.plan(), s)["file"] == "group-settings.yaml"
+          and _design_factory and design_of_plan(_design_study(tmp, "rv-l4b", _design_factory(tmp, "rv-l4s", where="study")).plan(),
+                                                _design_study(tmp, "rv-l4c", _design_factory(tmp, "rv-l4t", where="study")))["file"] == "factory/settings.yaml")
+    check("0.61 review L8: `sf.py settings --why designs` names the designs, not their bodies",
+          st.why(st.resolve(g), "designs")[0] == "designs = [trial]")
+    both = _design_factory(tmp, "rv-m7-twice", where="group")
+    other = dict(copy_of(TRIAL_DESIGN), description="Another fixture design of the same name, given by the study.")
+    _layer(both / "settings.yaml", {"designs": [{"name": "trial", **other}]})
+    check("0.61 review M7: two layers giving different designs of one name are refused",
+          any("both give a design named `trial`" in q for q in st.resolve(both)["problems"]))
+    yours = _settings_repo(tmp, "rv-m7-yours")
+    _layer(tmp / "home-rv" / "settings.yaml", {"designs": [{"name": "trial", **copy_of(TRIAL_DESIGN)}]})
+    check("0.61 review M7: `designs` in your own layer and on the command line is refused",
+          any("the you layer" in q and "is set only in a committed layer" in q for q in st.resolve(yours)["problems"])
+          and any(q.startswith("--set: `designs` is set only in a committed layer") for q in st.resolve(_settings_repo(tmp, "rv-m7-cli"),
+                  ["designs=[{name: trial}]"])["problems"]))
+    (tmp / "home-rv" / "settings.yaml").unlink()
+    est = _validation_study(tmp, "rv-m7-notes")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        cmd_check_plan(est, A(by="agent:analyst"))
+    check("0.61 review M7: check-plan of a validation registered as an estimate does not ask about the requirement",
+          "`design_parts.requirement`" not in buf.getvalue() and "`design_parts.requirement_from`" not in buf.getvalue())
+    old, new = _settings_repo(tmp, "rv-sum-a"), _settings_repo(tmp, "rv-sum-b")
+    (new / "designs" / "trial.yaml").write_text(yaml.safe_dump(TRIAL_DESIGN, sort_keys=False))
+    added = definition_tool().summary(old, new)
+    (old / "designs" / "trial.yaml").write_text(yaml.safe_dump(dict(TRIAL_DESIGN, description="A changed fixture design for the self-test here."), sort_keys=False))
+    changed = definition_tool().summary(old, new)
+    check("0.61 review M7: the validator's summary names a design added and a design changed",
+          any("the study design `trial` is added" in q for q in added) and any("the study design `trial` is changed" in q for q in changed))
+
+
+ROUND_061 += (_selftest_061_review,)
 
 
 # ---- factory version 0.62.0: the forecast design -----------------------------------------------------------------------------------
@@ -11216,7 +11929,7 @@ def _selftest_062_texts(tmp: Path, check) -> None:
     template = (FACTORY / "templates" / "analysis-plan.yaml").read_text()
     docs = "".join((FACTORY.parent / "docs" / n).read_text() for n in ("TAILORING.md", "WHAT-IS-ENFORCED.md", "WORDS.md"))
     check("0.62 texts: the kind of question on forecast skill names the forecast design when the forecasts are issued now, and the texts say it",
-          "the plan names the forecast design (`design: forecast`)" in kinds["forecast-skill"]["the_tool_today"] and "design" not in kinds["forecast-skill"]
+          "the plan names the forecast design (`design: forecast`)" in kinds["forecast-skill"]["the_tool_today"] and kinds["forecast-skill"].get("design") == "forecast"
           and "design: forecast" in agent and "`design: forecast`" in skill and "the plan's rival `forecast`" in review
           and "# design: forecast" in template and "### The forecast design" in docs and "| 1.135 |" in docs and "**hindcast**" in docs)
 

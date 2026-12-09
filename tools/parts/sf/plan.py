@@ -250,6 +250,7 @@ def _check_plan(plan, study: Study | None) -> list:
         p += rival_problems(plan["rivals"], plan, study)
     if "design" in plan or "design_parts" in plan:  # the study's design, as data (0.61.0, tools/parts/sf/designs.py); a plan of none is as before
         p += design_plan_problems(plan, study)
+        p += validation_plan_problems(plan, study)  # the validation design (0.61.0, tools/parts/sf/validation.py): what its form cannot say
         p += forecast_plan_problems(plan, study)  # the forecast design (0.62.0, tools/parts/sf/forecast.py): what does not move with the calendar
     if plan.get("study_kind", "confirmatory") not in STUDY_KINDS:
         p.append(f"`study_kind`: one of {', '.join(STUDY_KINDS)} (left out, it is confirmatory)")

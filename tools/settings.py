@@ -598,7 +598,8 @@ def why(resolved: dict, key: str) -> list:
         near = nearest(key)
         raise ValueError(f"`{key}` is not a setting" + (f"; did you mean `{near}`?" if near else "") + " (`sf.py settings` lists them all)")
     e = keys[key]
-    out = [f"{key} = {shown(e['value'])}", f"  set by: {layer_words(e)}", f"  means: {e['means']}"]
+    value = [d.get("name") for d in e["value"] if isinstance(d, dict)] if e["kind"] == "design" else e["value"]  # names, not bodies (0.61.0)
+    out = [f"{key} = {shown(value)}", f"  set by: {layer_words(e)}", f"  means: {e['means']}"]
     if e.get("items"):
         out += [f"  item {shown(i['item'].get('name') if isinstance(i['item'], dict) else i['item'])}: from {i['layer']}" for i in e["items"]]
     # every other layer that set it (the one in force is not among them): under a group's bound the value in force may come from a

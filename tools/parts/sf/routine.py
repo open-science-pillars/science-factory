@@ -28,8 +28,31 @@ NOTE_KEYS = ("work", "reference", "concludes", "second_half", "leaves_open", "nu
 NUMBER_KEYS = ("value", "of", "series", "adjusted", "years", "plus_minus", "at")
 HEADER_KEYS = ("held", "address", "version", "read", "searched", "seen")
 DIVIDES_KEYS = ("divides", "this_design", "rests_on", "on_no_side", "credits_to_change")
-CONCLUDES_WORDS, USE_WORDS, DIVIDES_WORDS, DESIGN_WORDS = (15, 150), 60, (60, 350), (15, 150)
+# (the fewest words, the most its form asks): fewer is refused, more is said in a line of the acceptance (the review's M5)
+CONCLUDES_WORDS, USE_WORDS, DIVIDES_WORDS, DESIGN_WORDS = (15, 150), (4, 60), (60, 350), (15, 150)
 READINGS_CONFIRMED, READINGS_TOLD = "readings.confirmed", "readings.told"  # the scientist's word, in the manuscript log
+
+
+def working_path(out: Path, name: str, step: dict, item: str | None = None) -> Path:
+    """Where a step's output is written before the tool takes it (the review's M3): in the routine's folder beside its briefs, never the
+    file the tool keeps once it is accepted, so that an output sent again and refused leaves the accepted one as it was."""
+    return Path(out) / f"routine-{name}" / (f"{item}.note.yaml" if item else f"{step['id']}.yaml")
+
+
+def kept_path(out: Path, step: dict, item: str | None = None) -> Path:
+    """The file the tool keeps an accepted output as, beside the draft: only the tool writes it."""
+    return Path(out) / (NOTES_FOLDER / Path(f"{item}.yaml") if step["returns"] == "reading-note" else
+                        Path(DIVIDES_FILE if step["returns"] == "how-the-results-divide" else f"{step['id']}.yaml"))
+
+
+def addresses_of(v) -> list:
+    """The address or addresses a note's header gives (one https address, or a list of them where two copies were read)."""
+    return [" ".join(str(x).split()) for x in (v if isinstance(v, list) else [v]) if x is not None and str(x).strip()]
+
+
+def longer_than_asked(parts: list) -> list:
+    """A line for each part longer than its form asks, (what, its words, the most asked): said on acceptance, never a refusal."""
+    return [f"`{k}` has {n} words, more than the {most} its form asks" for k, n, most in parts if n > most]
 
 
 class Journal(Manuscript):
@@ -149,6 +172,12 @@ def run_state(j: Journal, m: Manuscript, run: int | None = None) -> dict | None:
                 x.update(told={k: told["data"].get(k) for k in ("answer", "told_by", "said", "standing")}, told_hash=told["hash"])
                 if told["data"].get("answer") == "without":
                     x["status"] = "left out"
+    for i, x in items.items():  # the review's L3: an item never handed out, left out on the scientist's word (a run read on fewer works)
+        if x["status"] == "waiting":
+            told = next((e for e in reversed(said) if e["kind"] == READINGS_TOLD and e["data"].get("item") == i and e["data"].get("failure") is None
+                         and e["data"].get("answer") == "without"), None)
+            if told:
+                x.update(status="left out", told={k: told["data"].get(k) for k in ("answer", "told_by", "said", "standing")}, told_hash=told["hash"])
     for i, x in items.items():  # an accepted note that is no longer the file the tool accepted
         if x["status"] == "accepted" and sha_file(j.out / str(x.get("file") or "")) != x.get("sha256"):
             x["changed"] = True
@@ -219,7 +248,7 @@ def what_next(st: dict, study, out: Path) -> str:
     if busy:
         return (f"{len(busy)} out ({', '.join(busy)}), each to end with `sf.py routine done`; nothing more may start until one returns"
                 + (f" ({st['routine']['bounds']['at_once']} at once is the bound)" if st["each"] and not st["settled"] else "")
-                + f". After a restart that ended them, `{cmd} --resume` hands them out again." + wait)
+                + f". After a restart that ended some of them, `{cmd} --resume <id,id>` hands out again those it names: name only those whose agent ended." + wait)
     if failed:
         return "The run waits for the scientist." + wait
     if st["person"]:
@@ -326,7 +355,8 @@ def reader_brief(study: Study, out: Path, st: dict, step: dict, e: dict, entries
     text, _ = cited_forms(e, entries)
     role = (e.get("role") or {}).get("is")
     mine = full_text_file(e)
-    note = out / NOTES_FOLDER / f"{e['id']}.yaml"
+    note = working_path(out, st["name"], step, e["id"])
+    x = st["items"].get(e["id"]) or {}
     rests = rests_on_it(study, out, m, e, entries)
     numbers = list(dict.fromkeys(t for x in e.get("passages") or [] for t in NUMBER_IN_TEXT.findall(str(x.get("text") or "")) if "." in t))
     found = e.get("found") or {}
@@ -363,8 +393,10 @@ def reader_brief(study: Study, out: Path, st: dict, step: dict, e: dict, entries
         "## The note",
         "",
         f"Write it to {note}, in this form (YAML). Choose the two quotations so that they carry the numbers and the halves a citing sentence will rest on: "
-        "when the tool accepts the note it records the reading on the work's entry and keeps the quotations as passages of the study's library. Do not "
-        "write to the library yourself (`sf.py library read`, `sf.py library passage`).",
+        "when the tool accepts the note it records the reading on the work's entry, keeps the quotations as passages of the study's library and keeps "
+        f"the note itself in {out / NOTES_FOLDER}/, where only the tool writes. Do not write to the library yourself (`sf.py library read`, `sf.py library passage`).",
+        *([f"This work was handed out before, and its note was refused once ({'; '.join(x.get('why') or [])}): one more refusal marks it failed, and the "
+           "run then waits for the scientist."] if x.get("refusals") and x.get("status") != "failed" else []),
         "",
         "```yaml",
         note_template(e).rstrip(),
@@ -383,7 +415,7 @@ def reader_brief(study: Study, out: Path, st: dict, step: dict, e: dict, entries
 def join_brief(study: Study, out: Path, st: dict, step: dict) -> str:
     """The brief of the step after the readers: the accepted notes (never the works), what this study's design is read from, where the
     paragraph goes and the command to end with."""
-    dest = out / (DIVIDES_FILE if step["returns"] == "how-the-results-divide" else f"{step['id']}.yaml")
+    dest, x = working_path(out, st["name"], step), st["singles"].get(step["id"]) or {}
     notes = [str(out / st["items"][i]["file"]) for i in st["accepted"]]
     left = [i for i, x in st["items"].items() if x["status"] == "left out"]
     return "\n".join([
@@ -406,7 +438,7 @@ def join_brief(study: Study, out: Path, st: dict, step: dict) -> str:
         "",
         "## What to write",
         "",
-        f"Write {dest}, in this form (YAML):",
+        f"Write {dest}, in this form (YAML); the tool keeps it as {kept_path(out, step)}, where only the tool writes, when it accepts it:",
         "",
         "```yaml",
         "divides: >            # one paragraph: how the published results divide once each is read, and what explains the division; name each work by its id, as @id",
@@ -423,6 +455,8 @@ def join_brief(study: Study, out: Path, st: dict, step: dict) -> str:
         f"`uv run tools/sf.py routine done {st['name']} --study {study.d} --step {step['id']} --file {dest} --by agent:{step['role']} --model <your model>`",
         "",
         "It checks the paragraph against the accepted notes and accepts it, or refuses it and says why. A refused paragraph may be sent again once.",
+        *(["", f"It was handed out before, and the paragraph was refused once ({'; '.join(x.get('why') or [])}): one more refusal marks it failed, and the "
+               "run then waits for the scientist."] if x.get("refusals") and x.get("status") != "failed" else []),
         ""])
 
 
@@ -457,8 +491,8 @@ def reading_note_problems(e: dict, given, entries: list) -> tuple:
         p.append(f"`work` is {e['id']}, the work this note was handed out for (it says `{said(given.get('work'))}`)")
     if word_count(given.get("reference")) < 5:
         p.append("`reference` gives the work as its own page does: authors, year, title, where it was published")
-    if not words_between(given.get("concludes"), *CONCLUDES_WORDS):
-        p.append(f"`concludes` says what the work concludes in your own words, in {CONCLUDES_WORDS[0]} to {CONCLUDES_WORDS[1]} words (it has "
+    if word_count(given.get("concludes")) < CONCLUDES_WORDS[0]:
+        p.append(f"`concludes` says what the work concludes in your own words, in two to five sentences of {CONCLUDES_WORDS[0]} words at least (it has "
                  f"{word_count(given.get('concludes'))})")
     half = said(given.get("second_half"))
     if not half or (half.lower().rstrip(".") != "none" and word_count(half) < 5):
@@ -468,7 +502,8 @@ def reading_note_problems(e: dict, given, entries: list) -> tuple:
     if not isinstance(given.get("evidence"), dict):
         p.append("`evidence` is the note's header: held, read, searched, seen (and address)")
     p += [f"evidence: `{k}` is not a part of the header (its parts: {', '.join(HEADER_KEYS)})" for k in ev if k not in HEADER_KEYS]
-    held, read, address = said(ev.get("held")), said(ev.get("read")), said(ev.get("address"))
+    held, read, addresses = said(ev.get("held")), said(ev.get("read")), addresses_of(ev.get("address"))
+    address = "; ".join(addresses)
     mine, text = None, None
     if held not in HELD:
         p.append("evidence: `held` says what text was held: `your library` (the full text saved there) or `a fetch tool` (a page read through it, which "
@@ -480,8 +515,9 @@ def reading_note_problems(e: dict, given, entries: list) -> tuple:
                      "library add <the file> --doi <its DOI>`, with no --study), or say `held: a fetch tool` with the address read")
         else:
             text = full_text_of(e)
-    elif not re.match(r"https?://\S+$", address):
-        p.append("evidence: `address` is the address of the page read through the fetch tool (https://...): a work is never read from memory")
+    elif not addresses or not all(re.match(r"https?://\S+$", x) for x in addresses):
+        p.append("evidence: `address` is the address of the page read through the fetch tool (https://...), or a list of them where more than one "
+                 "copy was read: a work is never read from memory")
     if read not in READ_KINDS:
         p.append("evidence: `read` says how much of the work was read, one of: " + ", ".join(READ_KINDS))
     searched = ev.get("searched") if isinstance(ev.get("searched"), list) else []
@@ -526,8 +562,8 @@ def reading_note_problems(e: dict, given, entries: list) -> tuple:
                                     if mine else "not checked against a text: the work was read through a fetch tool")})
     use = given.get("use") if isinstance(given.get("use"), dict) else {}
     for k, what in (("may", "what the paper may say of it"), ("may_not", "what it may not")):
-        if word_count(use.get(k)) < 4 or word_count(use.get(k)) > USE_WORDS:
-            p.append(f"use: `{k}` says in one line {what} (4 to {USE_WORDS} words)")
+        if word_count(use.get(k)) < USE_WORDS[0]:
+            p.append(f"use: `{k}` says in one line {what} ({USE_WORDS[0]} words at least)")
     p += [f"use: `{k}` is not a part of it (may, may_not)" for k in use if k not in ("may", "may_not")]
     if p:
         return p, None, None
@@ -535,11 +571,14 @@ def reading_note_problems(e: dict, given, entries: list) -> tuple:
             **({"leaves_open": said(given["leaves_open"])} if said(given.get("leaves_open")) else {}),
             "numbers": [{k: (x[k] if k == "value" else said(x[k])) for k in NUMBER_KEYS} for x in numbers],
             "quotations": [{"text": q["text"], "at": q["at"]} for q in checked], "use": {"may": said(use["may"]), "may_not": said(use["may_not"])},
-            "evidence": {"held": held, **({"address": address} if address else {}), **({"version": said(ev["version"])} if said(ev.get("version")) else {}),
+            "evidence": {"held": held, **({"address": addresses[0] if len(addresses) == 1 else addresses} if addresses else {}),
+                         **({"version": said(ev["version"])} if said(ev.get("version")) else {}),
                          "read": read, "searched": [{"for": said(s["for"]), "how": said(s["how"])} for s in searched], "seen": [said(s) for s in seen]}}
+    over = longer_than_asked([("concludes", word_count(note["concludes"]), CONCLUDES_WORDS[1]),
+                              *[(f"use: {k}", word_count(note["use"][k]), USE_WORDS[1]) for k in ("may", "may_not")]])
     record = {"read": read, "held": held, **({"address": address} if address else {}), **({"text": mine} if mine else {}),
               "numbers": len(numbers), "searched": len(searched), "seen": len(seen),
-              "quotations": [{k: q[k] for k in ("at", "sha256", "checked")} for q in checked]}
+              "quotations": [{k: q[k] for k in ("at", "sha256", "checked")} for q in checked], **({"longer_than_asked": over} if over else {})}
     return [], note, record
 
 
@@ -548,9 +587,13 @@ def keep_reading(lib: Library, entries: list, e: dict, note: dict, record: dict,
     `sf.py library read` writes one, with what was held and the note by its checksum), and each quotation kept as a passage where the
     work's passages stay a fair quotation; the record says of each quotation whether it was kept."""
     held = record["held"]
-    e["readings"] = list(e.get("readings") or []) + [{
-        "read": record["read"], "at": record.get("address") or f"your library ({record.get('text')})", "held": held,
-        "note": {"file": kept_as, "sha256": sha}, "by": by, **({"model": model} if model else {}), "at_time": now()}]
+    # the review's L2: a note whose reading is on the entry already (the library was written, and the journal was not, when a restart
+    # came between them) adds no second reading when it is sent again
+    again = any((r.get("note") or {}).get("sha256") == sha for r in e.get("readings") or [])
+    if not again:
+        e["readings"] = list(e.get("readings") or []) + [{
+            "read": record["read"], "at": record.get("address") or f"your library ({record.get('text')})", "held": held,
+            "note": {"file": kept_as, "sha256": sha}, "by": by, **({"model": model} if model else {}), "at_time": now()}]
     have = {x.get("sha256") for x in e.get("passages") or []}
     for q, full in zip(record["quotations"], note["quotations"]):
         if q["sha256"] in have:
@@ -564,7 +607,9 @@ def keep_reading(lib: Library, entries: list, e: dict, note: dict, record: dict,
         e["passages"] = list(e.get("passages") or []) + [new]
         have.add(q["sha256"])
         q["passage"] = "kept as a passage of the library"
-    lib.save(entries, by, model, f"a reading note of {e['id']} accepted ({record['read']}, {held})")
+        again = False
+    if not again:
+        lib.save(entries, by, model, f"a reading note of {e['id']} accepted ({record['read']}, {held})")
 
 
 def notes_text(note) -> str:
@@ -589,19 +634,20 @@ def accepted_notes(out: Path, st: dict) -> tuple:
 
 
 def divides_problems(given, notes: dict, entries: list) -> tuple:
-    """(problems, the paragraph as read): how the published results divide, held to its contract. One paragraph; where this design sits
+    """(problems, the paragraph as read, a line for each part longer than its form asks): how the published results divide, held to its
+    contract. One paragraph; where this design sits
     and what it can and cannot test; the notes it rests on, two or more, each an accepted note; every other accepted note named as on no side of
     the division, with a reason, so that every note was read; no work named that has no accepted note; and no number with a decimal point that no note holds."""
     if not isinstance(given, dict):
-        return ["the output is a mapping (YAML) with " + ", ".join(DIVIDES_KEYS)], None
+        return ["the output is a mapping (YAML) with " + ", ".join(DIVIDES_KEYS)], None, []
     p = [f"`{k}` is not a part of it (its parts: {', '.join(DIVIDES_KEYS)})" for k in given if k not in DIVIDES_KEYS]
     text, design = str(given.get("divides") or "").strip(), " ".join(str(given.get("this_design") or "").split())
-    if not words_between(text, *DIVIDES_WORDS) or re.search(r"\n\s*\n", text):
-        p.append(f"`divides` is one paragraph of {DIVIDES_WORDS[0]} to {DIVIDES_WORDS[1]} words on how the published results divide and what explains the "
+    if word_count(text) < DIVIDES_WORDS[0] or re.search(r"\n\s*\n", text):
+        p.append(f"`divides` is one paragraph of {DIVIDES_WORDS[0]} words at least on how the published results divide and what explains the "
                  f"division (it has {word_count(text)} words" + (", in more than one paragraph" if re.search(r"\n\s*\n", text) else "") + ")")
     text = " ".join(text.split())
-    if not words_between(design, *DESIGN_WORDS):
-        p.append(f"`this_design` says where this study's design sits among them and what it can and cannot test, in {DESIGN_WORDS[0]} to {DESIGN_WORDS[1]} words")
+    if word_count(design) < DESIGN_WORDS[0]:
+        p.append(f"`this_design` says where this study's design sits among them and what it can and cannot test, in {DESIGN_WORDS[0]} words at least")
     rests = given.get("rests_on") if isinstance(given.get("rests_on"), list) else []
     aside = given.get("on_no_side") if isinstance(given.get("on_no_side"), dict) else {}
     if len(set(rests)) < 2:
@@ -641,9 +687,10 @@ def divides_problems(given, notes: dict, entries: list) -> tuple:
             if "." in t and not number_in_passage(t, there) and not any(str(v) == t for v, _ in bracketed_uncertainties(there)):
                 p.append(f"`credits_to_change`: \"{line[:60]}\" gives {t}, which neither the note nor a passage of {', '.join(names)} holds")
     if p:
-        return p, None
+        return p, None, []
     return [], {"divides": text, "this_design": design, "rests_on": list(dict.fromkeys(rests)),
-                "on_no_side": {i: " ".join(str(w).split()) for i, w in aside.items()}, "credits_to_change": [" ".join(c.split()) for c in credits]}
+                "on_no_side": {i: " ".join(str(w).split()) for i, w in aside.items()}, "credits_to_change": [" ".join(c.split()) for c in credits]}, \
+        longer_than_asked([("divides", word_count(text), DIVIDES_WORDS[1]), ("this_design", word_count(design), DESIGN_WORDS[1])])
 
 
 def readings_digest(study: Study, out: Path, st: dict, entries: list) -> str:
@@ -668,7 +715,7 @@ def readings_digest(study: Study, out: Path, st: dict, entries: list) -> str:
         e, rec = by_id.get(i) or {"id": i}, st["items"][i].get("record") or {}
         ev = n["evidence"]
         lines += [f"## {cited_forms(e, entries)[0] if e.get('authors') else i}", "", f"**Reference.** {n['reference']}", "",
-                  f"**Read.** {ev['read']}; held: {HELD[ev['held']]}" + (f", at {ev['address']}" if ev.get("address") else "") + (f" ({ev['version']})" if ev.get("version") else "")
+                  f"**Read.** {ev['read']}; held: {HELD[ev['held']]}" + (f", at {', '.join(addresses_of(ev['address']))}" if ev.get("address") else "") + (f" ({ev['version']})" if ev.get("version") else "")
                   + f". Searched across it: " + "; ".join(f"{s['for']} ({s['how']})" for s in ev["searched"]) + ". Passages seen: " + "; ".join(ev["seen"]) + ".", "",
                   f"**What it concludes.** {n['concludes']}", "",
                   "**Its second half.** " + ("None, the reader says." if n["second_half"].lower().rstrip(".") == "none" else n["second_half"]), ""]
@@ -743,7 +790,8 @@ def routine_start(study: Study, a) -> None:
 
 def routine_next(study: Study, a) -> None:
     """Hand out what may start now: the items of the one-for-each step up to the bound at once, or the step after them once every item is
-    settled, each with its brief written beside the journal; with --resume, first take back what was out when a restart ended it."""
+    settled, each with its brief written beside the journal; with --resume <id,id>, first take back the items (or the step) it names, which
+    were out when a restart ended their agent, and nothing else that is out (the review's L1)."""
     model = routine_actor(study, a)
     out = paper_out(study, getattr(a, "out", None))
     j, m = Journal(out, a.name), Manuscript(out)
@@ -754,11 +802,16 @@ def routine_next(study: Study, a) -> None:
         if not st or st["finished"]:
             raise Refused(f"no run of {a.name} is live on {study.d.name}: start one (`uv run tools/sf.py routine start {a.name} --study {study.d} --by "
                           f"{a.by} --model <your model>`)")
-        if getattr(a, "resume", False):
-            back = out_now(st), [s for s, x in st["singles"].items() if x["status"] == "out"]
-            if back[0] or back[1]:
-                j.append(a.by, model, "run.resumed", {"run": st["run"], "items": back[0], "steps": back[1]})
-                st = run_state(j, m)
+        named = list(dict.fromkeys(i.strip() for v in (getattr(a, "resume", None) or []) for i in str(v).split(",") if i.strip()))
+        if named:
+            stands = {**{i: x["status"] for i, x in st["items"].items()}, **{sid: x["status"] for sid, x in st["singles"].items()}}
+            wrong = [f"{i} is " + (f"not out (it stands as: {stands[i]})" if i in stands else "no item or step of this run") for i in named if stands.get(i) != "out"]
+            if wrong:
+                raise Refused("; ".join(wrong) + ": --resume takes back by its id only what is out and whose agent a restart ended (out now: "
+                              + (", ".join(out_now(st) + [sid for sid, x in st["singles"].items() if x["status"] == "out"]) or "nothing") + "). Nothing was handed out")
+            j.append(a.by, model, "run.resumed", {"run": st["run"], "items": [i for i in named if i in st["items"]],
+                                                  "steps": [i for i in named if i in st["singles"]]})
+            st = run_state(j, m)
         items, single = to_hand_out(st)
         if single and st["each"] and len(st["accepted"]) < 2:
             single = None
@@ -841,6 +894,9 @@ def routine_done(study: Study, a) -> None:
                           + f": {what_next(st, study, out)} Nothing was recorded")
         if not src.is_file():
             raise Refused(f"there is no file {src}: write the output where the brief says, then run this again. Nothing was recorded")
+        if src == kept_path(out, step, item).resolve():  # the review's M3: the kept file is the tool's, so a refused output never overwrites an accepted one
+            raise Refused(f"{src} is the file the tool keeps once it accepts an output, and only the tool writes there: write the output to "
+                          f"{working_path(out, st['name'], step, item if step['id'] == st['each'] else None)}, as the brief says, and send that. Nothing was recorded")
         entries = Library.of_study(study.d).entries()
         try:
             given = yaml.safe_load(src.read_text(errors="replace"))
@@ -857,8 +913,9 @@ def routine_done(study: Study, a) -> None:
             notes, changed = accepted_notes(out, st)
             if changed:
                 raise Refused("; ".join(changed) + ". Nothing was recorded")
-            problems, note = divides_problems(given, notes, entries)
-            record = {"returns": step["returns"], "rests_on": len(note["rests_on"]), "on_no_side": len(note["on_no_side"])} if note else None
+            problems, note, over = divides_problems(given, notes, entries)
+            record = {"returns": step["returns"], "rests_on": len(note["rests_on"]), "on_no_side": len(note["on_no_side"]),
+                      **({"longer_than_asked": over} if over else {})} if note else None
         elif not problems:
             raise Refused(f"the step `{step['id']}` returns `{step['returns']}`, which this tool has no check for")
         if problems and x["status"] == "accepted":  # a note sent again after it was accepted: the accepted one stands until a better one passes
@@ -874,7 +931,7 @@ def routine_done(study: Study, a) -> None:
                              "or the run goes on without it. Tell whoever started you; do not send it again" if failed else
                              "Put it right and send it again with the same command: it may be sent again once"))
         if step["returns"] == "reading-note":
-            kept = out / NOTES_FOLDER / f"{item}.yaml"
+            kept = kept_path(out, step, item)
             kept.parent.mkdir(parents=True, exist_ok=True)
             if src != kept.resolve():
                 shutil.copyfile(src, kept)
@@ -887,21 +944,29 @@ def routine_done(study: Study, a) -> None:
                                                       "sha256": sha, "record": record})
             said = (f"the reading note of {item} is accepted and kept as {kept}: {record['read']}, held as {HELD[record['held']]}; {record['numbers']} number(s), "
                     f"{record['searched']} search(es), {record['seen']} passage(s) seen. The reading is on the work's entry in the study's library."
-                    + "".join(f" Quotation {n} ({q['at']}): {q['checked']}; {q['passage']}." for n, q in enumerate(record["quotations"], 1)))
+                    + "".join(f" Quotation {n} ({q['at']}): {q['checked']}; {q['passage']}." for n, q in enumerate(record["quotations"], 1))
+                    + longer_line(record))
         else:
-            kept = out / (DIVIDES_FILE if step["returns"] == "how-the-results-divide" else f"{step['id']}.yaml")
+            kept = kept_path(out, step)
             if src != kept.resolve():
                 shutil.copyfile(src, kept)
             sha = sha_file(kept)
             j.append(a.by, model, "output.accepted", {"run": st["run"], "step": step["id"], "file": kept.relative_to(out).as_posix(), "sha256": sha,
                                                       "record": record, "notes": st["accepted"]})
             said = (f"how the published results divide is accepted and kept as {kept}: it rests on {record['rests_on']} note(s) and puts {record['on_no_side']} on no side of the division. "
-                    "The fact sheet and the notes for the authors carry it from the next draft on.")
+                    "The fact sheet and the notes for the authors carry it from the next draft on." + longer_line(record))
         st = run_state(j, m)
         if step["returns"] == "how-the-results-divide":
             (out / READINGS_DIGEST).write_text(readings_digest(study, out, st, Library.of_study(study.d).entries()))
             said += f" The notes and the paragraph are in one page for the scientist: {out / READINGS_DIGEST}."
     print(f"{said} {what_next(st, study, out)}")
+
+
+def longer_line(record: dict) -> str:
+    """The line of an acceptance for an output longer than its form asks (the review's M5): accepted as it is, and said."""
+    over = (record or {}).get("longer_than_asked") or []
+    return (" Longer than its form asks, and accepted as it is: " + "; ".join(over) + ". A shorter one is quicker for the scientist to read; "
+            "sending one again is never needed for this.") if over else ""
 
 
 def routine_status(study: Study, a) -> None:
@@ -961,7 +1026,8 @@ def build_routine_parser(p, settings_set: tuple) -> None:
                    help="the works to read, by their ids in the study's library (default: those whose role carries a claim: " + ", ".join(CLAIM_ROLES) + ")")
     q = rsub.add_parser("next", allow_abbrev=False, description="hand out what may start now, never more than the bound at once, each with its brief")
     common_args(q)
-    q.add_argument("--resume", action="store_true", help="after a restart: what was handed out and returned nothing is handed out again")
+    q.add_argument("--resume", action="append", default=None, metavar="ID,ID",
+                   help="after a restart that ended some agents: the items (or the step) handed out to them, by id, are handed out again; nothing else that is out")
     q.add_argument("--json", action="store_true", help="print what to start as JSON")
     q = rsub.add_parser("done", allow_abbrev=False, description="one output, checked against its step's contract: accepted, or refused with the reason")
     common_args(q)
@@ -977,8 +1043,9 @@ def build_routine_parser(p, settings_set: tuple) -> None:
 def manuscript_readings(study: Study, a) -> None:
     """`sf.py manuscript readings`: the scientist's word on what a routine's readers returned, recorded by the writer in the manuscript log as
     they gave it (standing: told the agent). --confirm: their word on the notes and the paragraph, which ends the run. --item with --again
-    or --without: their word on an item that failed twice, to have it read again or to go on without it. With neither, the notes and the
-    paragraph are written again as one page for them to read."""
+    or --without: their word on an item that failed twice, to have it read again or to go on without it; --without takes too an item that
+    is waiting, never handed out, so that a run goes on with fewer works (the review's L3). With neither, the notes and the paragraph are
+    written again as one page for them to read."""
     out, m, model = manuscript_of(study, a)
     name = getattr(a, "routine", None) or READ_THE_WORKS
     j = Journal(out, name)
@@ -1017,15 +1084,18 @@ def manuscript_readings(study: Study, a) -> None:
         if not told_by:
             raise Refused("what happens to a failed item is the scientist's word, told to the agent: give it with --told-by and --in-words")
         x = st["items"].get(item) or st["singles"].get(item)
-        if x is None or x["status"] != "failed" or x.get("told"):
-            raise Refused(f"{item} is not an item of run {st['run']} of {name} that failed and waits for the scientist"
-                          + (f" (it stands as: {x['status']})" if x else "") + ". Nothing was recorded")
         if without and item in st["singles"]:
             raise Refused(f"the step `{item}` cannot be left out: the run ends on it. It can be done again (--again)")
-        m.append(a.by, model, READINGS_TOLD, {"routine": name, "run": st["run"], "item": item, "failure": x["failure"], "answer": "again" if again else "without",
-                                              "told_by": told_by, "said": in_words, "standing": TOLD})
-        print(f"{item}: " + ("to be read again" if again else "the run goes on without it") + f", as {told_by} told the agent (standing: {TOLD}). "
-              + what_next(run_state(j, m), study, out))
+        waiting = bool(without and x and item in st["items"] and x["status"] == "waiting" and not st["finished"])
+        if not waiting and (x is None or x["status"] != "failed" or x.get("told")):
+            raise Refused(f"{item} is not an item of run {st['run']} of {name} that failed and waits for the scientist"
+                          + (" or, for --without, one that waits to be handed out" if without else "")
+                          + (f" (it stands as: {x['status']}" + ("; an item out with its agent is left out, if the scientist still wants it so, once it returns"
+                                                                 if without and x["status"] == "out" else "") + ")" if x else "") + ". Nothing was recorded")
+        m.append(a.by, model, READINGS_TOLD, {"routine": name, "run": st["run"], "item": item, "failure": None if waiting else x["failure"],
+                                              "answer": "again" if again else "without", "told_by": told_by, "said": in_words, "standing": TOLD})
+        print(f"{item}: " + ("to be read again" if again else "the run goes on without it" + (", and it will not be handed out" if waiting else ""))
+              + f", as {told_by} told the agent (standing: {TOLD}). " + what_next(run_state(j, m), study, out))
         return
     if told_by:
         raise Refused("--told-by and --in-words go with --confirm, or with --item and --again or --without")
@@ -1036,27 +1106,22 @@ def manuscript_readings(study: Study, a) -> None:
 
 # ---- what the paper reads of a run ---------------------------------------------------------------------------------------------------
 def readings_for_the_paper(out: Path) -> dict | None:
-    """What the last run that read the works left for the paper: the accepted notes, the paragraph on how the published results divide,
-    and the scientist's word on them where it is recorded; None where no run has an accepted paragraph on notes that still stand."""
-    out, m = Path(out), Manuscript(out)
-    best = None
-    for f in sorted(out.glob("routine-*.jsonl")):
-        j = Journal(out, f.name[len("routine-"):-len(".jsonl")])
-        try:
-            last = run_state(j, m)
-            runs = [run_state(j, m, n) for n in range((last or {}).get("run", 0), 0, -1)]  # the last run first, then the ones before it
-        except Refused:
-            continue
-        for st in runs:
-            div = next((x for x in st["singles"].values() if x["status"] == "accepted" and not x.get("changed")
-                        and (x.get("record") or {}).get("returns") == "how-the-results-divide"), None)
-            notes, p = accepted_notes(out, st) if div else ({}, [])
-            if not div or len(st["accepted"]) < 2 or p:
-                continue
-            got = {"routine": st["name"], "run": st["run"], "at": div["at"], "notes": notes, "divides": yaml.safe_load((out / div["file"]).read_text()),
-                   "confirmed": st["person"]["told"] if st["person"] and st["person"]["status"] == "given" else None,
-                   "waits_for_the_scientist": bool(st["person"]) and st["person"]["status"] != "given"}
-            if best is None or got["at"] > best["at"]:
-                best = got
-            break
-    return best
+    """What the last run of read-the-works left for the paper (the review: one routine ships, and the last run is what a paper uses): the
+    accepted notes, the paragraph on how the published results divide, and the scientist's word on them where it is recorded; None where
+    that run has no accepted paragraph on notes that still stand (a new run started and not yet at its join, too)."""
+    out = Path(out)
+    j = Journal(out, READ_THE_WORKS)
+    if not j.log.is_file():
+        return None
+    try:
+        st = run_state(j, Manuscript(out))
+    except Refused:
+        return None
+    div = next((x for x in st["singles"].values() if x["status"] == "accepted" and not x.get("changed")
+                and (x.get("record") or {}).get("returns") == "how-the-results-divide"), None) if st else None
+    notes, p = accepted_notes(out, st) if div else ({}, [])
+    if not div or len(st["accepted"]) < 2 or p:
+        return None
+    return {"routine": st["name"], "run": st["run"], "at": div["at"], "notes": notes, "divides": yaml.safe_load((out / div["file"]).read_text()),
+            "confirmed": st["person"]["told"] if st["person"] and st["person"]["status"] == "given" else None,
+            "waits_for_the_scientist": bool(st["person"]) and st["person"]["status"] != "given"}

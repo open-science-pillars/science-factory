@@ -189,7 +189,7 @@ TOOL_FILES = ("_start.py", "check_factory.py", "check_roles.py", "common.py", "d
 TOOL_FILES += tuple(f"selftests/{t}" for t in TOOL_FILES if t not in ("_start.py", "common.py", "settings.py"))
 TOOL_FILES += ("vocabulary.yaml",)  # the one vocabulary: the renames of 0.51.0 and what the words rule refuses (check_words.py)
 # the parts of the two largest tools, each run in its tool's globals where it stood
-TOOL_FILES += tuple(f"parts/sf/{p}.py" for p in ("log", "plan", "steps", "release", "acts", "shared", "outputs", "paper", "library", "writer", "routine", "rivals", "designs", "forecast")) + tuple(
+TOOL_FILES += tuple(f"parts/sf/{p}.py" for p in ("log", "plan", "steps", "release", "acts", "shared", "outputs", "paper", "library", "writer", "routine", "rivals", "designs", "validation", "forecast")) + tuple(
     f"parts/explore/{p}.py" for p in ("dates", "analyses", "preliminary_result", "decision"))
 
 
@@ -897,8 +897,14 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
             bad("acts", f"factory.yaml: `decision.answers` are the four the exploring tool takes, in order: {', '.join(DECISION_ANSWERS)}")
 
     # ---- the settings in layers (factory version 0.52.0): each layer's file against the schema, the group's fixes, the floors
-    for q in settings.resolve(root)["problems"]:
+    resolved_layers = settings.resolve(root)
+    for q in resolved_layers["problems"]:
         bad("settings", q)
+    # a group's or a study's own design (factory version 0.61.0, the review's L3): its form, whether or not a plan names it yet
+    for it in (resolved_layers["keys"].get(common.DESIGNS_KEY) or {}).get("items") or []:
+        d = it["item"]
+        for q in common.design_problems(d, f"the {it['layer']} layer's design `{d.get('name') if isinstance(d, dict) else d}`", named=True):
+            bad("settings", q)
 
     # ---- MCP servers: declared once, named by agents, pinned where a package, credentials from the environment only
     for q in mcp_problems(root, spec, agents):
