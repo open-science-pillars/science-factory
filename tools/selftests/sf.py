@@ -10686,8 +10686,7 @@ TRIAL_DESIGN = {
     "cases": [{"id": "Reference error", "asks": "a known error in the reference put in", "missing": "refused"},
               {"id": "representativeness", "asks": "a point value set against an area's mean", "missing": "flagged"}],
     "words": {"name": "a fixture trial", "request": "A fixture trial checks a gain against a reference record whose own error is known.",
-              "result_page": {"estimate": "an estimate against the reference, with no verdict"}},
-    "genre": "trend-detection-letter"}
+              "result_page": {"estimate": "an estimate against the reference, with no verdict"}}}
 DESIGN_TOY = RIVALS_TOY.replace('"computed_over": ["kind", "edge-low", "edge-high", "far"]',
                                 '"computed_over": (json.loads((here / "cases.json").read_text()) if (here / "cases.json").exists() else ["kind", "far"])')
 DESIGN_PARTS = {"product": "The gain record, version 2.", "reference": "The reference record, with its own error of 0.01.",
@@ -10741,7 +10740,7 @@ def _selftest_061_plan(tmp: Path, check) -> None:
     check("0.61 plan: `design_parts` without `design` is refused", "it needs `design`" in problems(lambda p: p.pop("design")))
     said = problems(lambda p: p.update(design="no-such-design"))
     check(f"0.61 plan: an unknown design is refused with the list of known ones ({said[:140]})",
-          "`no-such-design` is not a design this factory knows" in said and "the known designs are `trial` (the factory)" in said)
+          "`no-such-design` is not a design this factory knows" in said and "the known designs are " in said and "`trial` (the factory)" in said)
     check("0.61 plan: a part the design does not have is refused, naming its parts",
           "`design_parts.version`: not a part of the design `trial` (its parts: product, reference, conditions, fixed_on)" in problems(
               lambda p: p["design_parts"].update(version="2")))
@@ -10808,26 +10807,38 @@ def _selftest_061_request(tmp: Path, check) -> None:
     refuses the request, and the test says so first; a flagged one is a line of the request, as a flagged part is; the request shows the
     design's words and the genre it suggests; the manifest binds the design, so a change after the request is named."""
     fac = _design_factory(tmp, "ds-req")
-    s = _design_study(tmp, "ds-req-none", fac, cases=["kind", "representativeness"])
+    s = _design_study(tmp, "ds-req-none", fac, cases=["kind", "reference-error", "representativeness"])
+    said = _refusal(cmd_test, s, A(what="simulation-study", by="agent:analyst"))
+    run = s.last("test.run")
+    check(f"0.61 request (the review's M1): a run whose output record misses a case the design refuses without fails before any case is fixed ({said[:100]})",
+          "the design `trial` needs these cases" in said and "\"Reference error\"" in said and run["data"]["exit"] == 92
+          and not run["data"].get("cases") and cases_fixing_run(s.events()) is None)
+    (s.d / "cases.json").write_text(json.dumps(["kind", "reference error", "representativeness"]))
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         said = _tested_request(s)
-    check(f"0.61 request: a case the design refuses without, named in no `computed_over`, refuses the request, and the test says so ({said[:100]})",
-          "the design `trial` needs its simulation study to hold these cases" in said and "\"Reference error\"" in said
-          and "design: the request to register will be refused" in buf.getvalue())
+    check(f"0.61 request (M1): the names put right, the next run passes and the request is written, with no change of cases recorded ({said[:100]})",
+          said == "" and not any(e["kind"] == "criteria.changed" for e in s.events()) and "Changed after the simulation study" not in
+          (s.d / "registration-request" / "EVIDENCE.md").read_text())
+    s = _design_study(tmp, "ds-req-flag", fac, cases=["kind", "reference error"])
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        cmd_test(s, A(what="simulation-study", by="agent:analyst"))
+    check("0.61 request (M7): after a passing run, the test prints each flagged case its record does not name",
+          "design: the request to register will ask the person about these cases of the design `trial`" in buf.getvalue()
+          and "\"representativeness\"" in buf.getvalue())
     s = _design_study(tmp, "ds-req-some", fac, cases=["kind", "REFERENCE   error"], parts={k: v for k, v in DESIGN_PARTS.items() if k != "conditions"})
     said = _tested_request(s)
     ev = (s.d / "registration-request" / "EVIDENCE.md").read_text() if not said else ""
     sect = ev.split("## The study's design\n\n")[1].split("\n## ")[0] if "## The study's design" in ev else ""
-    check(f"0.61 request: the request has a section on the design: its words, each part stated or not, each case found or not, the genre it suggests ({said[:100]})",
+    check(f"0.61 request: the request has a section on the design: its words, each part stated or not, each case found or not ({said[:100]})",
           "**A fixture trial** (`trial`, from the factory, `factory/designs/trial.yaml`)." in sect
           and "A fixture trial checks a gain against a reference record whose own error is known." in sect
           and "- The product and its version (`product`): The gain record, version 2." in sect
           and "- **Not stated:** the conditions reported separately (`conditions`)." in sect
-          and "The simulation study holds the case \"Reference error\"" in sect
+          and "The simulation study names the case \"Reference error\" for its primary item" in sect
           and "- **Not in the simulation study:** the case \"representativeness\"" in sect
-          and "an estimate as \"an estimate against the reference, with no verdict\"" in sect
-          and "Its paper is usually a trend-detection letter (`outputs.paper_draft.genre: trend-detection-letter`)" in sect)
+          and "an estimate as \"an estimate against the reference, with no verdict\"" in sect and "paper is usually" not in sect)
     m = json.loads((s.d / "registration-request" / "manifest.json").read_text()) if not said else {}
     check("0.61 request: the manifest binds the design by name, where it comes from and checksum",
           (m.get("design") or {}).get("name") == "trial" and (m.get("design") or {}).get("from") == "factory" and len(str((m.get("design") or {}).get("sha256"))) == 64)
@@ -10841,8 +10852,8 @@ def _selftest_061_request(tmp: Path, check) -> None:
           any(q.startswith("the study's design (the request binds `trial` from the factory") for q in differs))
     plain = _design_study(tmp, "ds-req-plain", fac, design=None)
     _tested_request(plain)
-    check("0.61 request: a plan that names no design says so in one line, and its manifest binds none",
-          "The plan names no design (`design`): it is checked as any plan is." in (plain.d / "registration-request" / "EVIDENCE.md").read_text()
+    check("0.61 request (the review's removals): a plan that names no design has no section on designs, and its manifest binds none",
+          "design" not in (plain.d / "registration-request" / "EVIDENCE.md").read_text().casefold().replace("designs as data", "")
           and json.loads((plain.d / "registration-request" / "manifest.json").read_text()).get("design") is None)
 
 
@@ -10868,8 +10879,8 @@ def _selftest_061_page(tmp: Path, check) -> None:
           and result_page_problems(s, s.plan(), s.events(), page, output_settings_of()) == [])
     facts = paper_facts(s, s.plan(), s.events())
     d = facts["results"]["design"]
-    check("0.61 page: the fact sheet carries the design, its words for the verdict and the genre it suggests, which it does not set",
-          d["name"] == "trial" and d["genre_suggested"] == "trend-detection-letter" and d["verdict_words"].get("estimate") and not facts.get("genre"))
+    check("0.61 page: the fact sheet carries the design and its words for the verdict",
+          d["name"] == "trial" and d["verdict_words"].get("estimate") and "genre_suggested" not in d)
     plain = _design_study(tmp, "ds-page-plain", fac, design=None)
     _to_registration(plain)
     check("0.61 page: a plan of no design registers no design, and its fact sheet says none was named",
@@ -10892,8 +10903,7 @@ VALIDATION_PARTS = {"product": "The gain record, version 2.", "reference": "The 
                     "reference_uncertainty": ["the reference's stated error", "the spread between its two calibrations"],
                     "match_up": "Each day of the product paired with the same day of the reference; days the reference flags are screened out.",
                     "primary_metric": "the gain, product over reference", "other_metrics": ["the daily scatter"],
-                    "conditions": ["cold days", "warm days"], "tuned_on_reference": "No: the product was calibrated in the laboratory only.",
-                    "held_out_reference": "The days of the held-out window, never matched."}
+                    "conditions": ["cold days", "warm days"], "tuned_on_reference": "No: the product was calibrated in the laboratory only."}
 VALIDATION_CASES = ["kind", "known error", "Reference error", "representativeness"]
 
 
@@ -10934,13 +10944,13 @@ def _selftest_061_validation_plan(tmp: Path, check) -> None:
     def said(study, change) -> str:
         plan = study.plan()
         change(plan)
-        return "; ".join(design_plan_problems(plan, study))
+        return "; ".join(design_plan_problems(plan, study) + validation_plan_problems(plan, study))
     check("0.61 validation plan: the reference's uncertainty is refused when missing, and taken as a list of terms",
           "`design_parts.reference_uncertainty`: missing" in said(v, lambda p: p["design_parts"].pop("reference_uncertainty"))
           and "as a list" in said(v, lambda p: p["design_parts"].update(reference_uncertainty="the stated error")))
-    check("0.61 validation plan: the match-up rule, the primary metric, the conditions, the tuning and the reference held out are each refused when missing",
+    check("0.61 validation plan: the match-up rule, the primary metric, the conditions and the tuning are each refused when missing",
           all(f"`design_parts.{k}`: missing" in said(v, lambda p, k=k: p["design_parts"].pop(k))
-              for k in ("match_up", "primary_metric", "conditions", "tuned_on_reference", "held_out_reference")))
+              for k in ("match_up", "primary_metric", "conditions", "tuned_on_reference")))
     check("0.61 validation plan: a validation that decides with no requirement, or no source for it, is refused, pointing to the estimate",
           "a validation that decides names the requirement that counts as success" in said(c, lambda p: p["design_parts"].pop("requirement"))
           and "(`study_kind: estimate`)" in said(c, lambda p: p["design_parts"].pop("requirement_from"))
@@ -10957,26 +10967,27 @@ def _selftest_061_validation_record(tmp: Path, check) -> None:
     the estimate with no verdict, or the primary rule's outcome as meets the requirement, does not meet it or cannot tell."""
     for missing in ("known error", "Reference error", "representativeness"):
         s = _validation_study(tmp, f"vd-no-{missing.split()[0].lower()}", cases=[c for c in VALIDATION_CASES if c != missing])
-        got = _tested_request(s)
-        check(f"0.61 validation record: a simulation study without the case \"{missing.lower()}\" refuses the request ({got[:90]})",
-              "the design `validation` needs its simulation study to hold these cases" in got and missing.lower() in got.lower())
+        got = _refusal(cmd_test, s, A(what="simulation-study", by="agent:analyst"))
+        check(f"0.61 validation record: a simulation study without the case \"{missing.lower()}\" fails, and so no request is written ({got[:90]})",
+              "the design `validation` needs these cases" in got and missing.lower() in got.lower() and not (s.d / "registration-request").exists())
     v = _validation_study(tmp, "vd-est-request")
     got = _tested_request(v)
     sect = (v.d / "registration-request" / "EVIDENCE.md").read_text().split("## The study's design\n\n")[1].split("\n## ")[0] if not got else ""
-    check(f"0.61 validation record: the request of an estimate says plainly it has no requirement and so no verdict ({got[:90]})",
+    check(f"0.61 validation record: the request of an estimate says plainly it has no requirement and so no verdict, and does not ask why ({got[:90]})",
           "**No requirement.** The plan names none, so this validation is an estimate with no verdict" in sect
+          and "(`requirement`)" not in sect and "(`requirement_from`)" not in sect
           and "- The reference's own uncertainty, each term of it (the reference is not the truth) (`reference_uncertainty`): the reference's stated error; "
-          "the spread between its two calibrations" in sect and "The simulation study holds the case \"reference error\"" in sect)
+          "the spread between its two calibrations" in sect and "The simulation study names the case \"reference error\" for its primary item" in sect)
     _to_registration(v)
     cmd_unblind(v, A(test="held-out", by="agent:coordinating"))
     line = estimate_sentence(v, v.plan(), v.events())
     check("0.61 validation record: the result page of a validation with no requirement reads an estimate with no verdict, and says why",
-          line.endswith("; an estimate with no verdict: the plan names no requirement, so nothing is met or missed."))
+          line.endswith("; an estimate with no verdict: no requirement is judged here."))
     c = _validation_study(tmp, "vd-dec-request", kind="confirmatory")
     got = _tested_request(c)
     text = (c.d / "registration-request" / "EVIDENCE.md").read_text() if not got else ""
     check(f"0.61 validation record: the request of a validation that decides names its requirement and its source ({got[:90]})",
-          "**The requirement.** The gain lies within 0.95 to 1.05 of the reference. (from: The maker's specification.)" in text)
+          "**The requirement.** The gain lies within 0.95 to 1.05 of the reference (from: The maker's specification)." in text)
     _to_registration(c)
     cmd_unblind(c, A(test="held-out", by="agent:coordinating"))
     outcome = (c.last("unblinding.finished")["data"].get("outcomes") or {}).get("r")
@@ -10993,10 +11004,132 @@ def _selftest_061_validation_texts(tmp: Path, check) -> None:
     kinds = yaml.safe_load((FACTORY / "templates" / "kinds-of-question.yaml").read_text())["kinds"]
     text = lambda rel: (FACTORY / rel).read_text()  # noqa: E731
     check("0.61 validation texts: the kinds of question name the validation design where it fits",
-          any(k.get("design") == "validation" for k in kinds) and all(k.get("design") in (None, "validation") for k in kinds))
+          any(k.get("design") == "validation" for k in kinds) and all(k.get("design") in {None} | {f.stem for f in (FACTORY / "designs").glob("*.yaml")} for k in kinds))
     check("0.61 validation texts: the template and the analyst name the design; the review asks of the reference's uncertainty, the tuning and one metric",
           "design: validation" in text("templates/analysis-plan.yaml") and "design: validation" in text("agents/analyst/agent.md")
           and all(w in text("agents/review/skills/review-work/SKILL.md") for w in ("reference is not the truth", "tuned", "one primary metric")))
 
 
 ROUND_061 += (_selftest_061_validation_plan, _selftest_061_validation_record, _selftest_061_validation_texts)
+
+
+def _selftest_061_review(tmp: Path, check) -> None:
+    """After the review of 0.61.0: the requirement held beside its rule (H1), a validation's page says its requirement (M4), the design's
+    verdict words kept out of an estimate (M3), the cases of the primary item only (M2), one primary (M5), and the smaller points."""
+    c = _validation_study(tmp, "rv-h1", kind="confirmatory")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        cmd_check_plan(c, A(by="agent:analyst"))
+    check("0.61 review H1: check-plan notes a requirement whose words name no number the primary rule decides at",
+          "plan check: note: the requirement's words name no number the primary rule `r` decides at (it reads meets the requirement when "
+          "gain.ci_low >= 0.9 and gain.ci_high <= 1.1)" in buf.getvalue())
+    plan = c.plan()
+    plan["design_parts"]["requirement"] = "The gain lies within 0.9 to 1.1 of the reference."
+    plan["rivals"] = [{"id": "meets", "says": "The product meets its requirement as the maker wrote it.", "predicts": {"of": "headline", "between": [0.95, 1.05]}}]
+    c.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    notes = validation_notes(c.plan(), c)
+    check("0.61 review H1: a requirement naming the rule's thresholds is not noted; a rival whose range ends where the rule does not decide is",
+          not any("name no number" in n for n in notes) and any("the rival `meets` predicts a range that ends at 0.95 and 1.05" in n for n in notes))
+    c = _validation_study(tmp, "rv-h1-request", kind="confirmatory")
+    got = _tested_request(c)
+    text = (c.d / "registration-request" / "EVIDENCE.md").read_text() if not got else ""
+    check(f"0.61 review H1: the request's requirement line says the rule beside the words, and repeats the note ({got[:80]})",
+          "The result page reads meets the requirement when gain.ci_low >= 0.9 and gain.ci_high <= 1.1; does not meet it when gain.ci_high < 0.9 "
+          "or gain.ci_low > 1.1; and cannot tell otherwise, as the primary rule `r` decides." in text
+          and "**Note.** The requirement's words name no number the primary rule `r` decides at" in text)
+    _to_registration(c)
+    cmd_unblind(c, A(test="held-out", by="agent:coordinating"))
+    (tmp / "f-rv.md").write_text(PRACTICE_WORDS + "\n\n" + HS + "\n")
+    cmd_attach(c, A(by="agent:analyst", file=str(tmp / "f-rv.md")))
+    _result_page(c, tmp)
+    page = (c.d / RESULT_FILE).read_text()
+    line = "**The requirement.** The gain lies within 0.95 to 1.05 of the reference (from: The maker's specification)."
+    check("0.61 review M4: the page of a validation that decides says its requirement and where it comes from, a tool line outside the words and "
+          "numbers, and a page without it is refused",
+          line in page.splitlines() and result_page_problems(c, c.plan(), c.events(), page, output_settings_of()) == []
+          and any("the tool's line on the requirement" in q for q in result_page_problems(
+              c, c.plan(), c.events(), "\n".join(ln for ln in page.splitlines() if ln != line), output_settings_of())))
+    v = _validation_study(tmp, "rv-m3")
+    _to_registration(v)
+    cmd_unblind(v, A(test="held-out", by="agent:coordinating"))
+    (tmp / "f-m3.md").write_text(PRACTICE_WORDS + "\n\n" + ESTIMATE_WORDS + "\n\nThe gain is 1.02 times the reference, with a 95 percent interval "
+                                 "from 0.98 to 1.06.\n\nThe product meets the requirement for regional stability.\n")
+    said = _refusal(cmd_attach, v, A(by="agent:analyst", file=str(tmp / "f-m3.md")))
+    check(f"0.61 review M3: an estimate's finding that gives a verdict in the design's words is refused ({said[:90]})",
+          "uses the words of one" in said and "meets the requirement" in said)
+    (tmp / "f-m3.md").write_text(PRACTICE_WORDS + "\n\n" + ESTIMATE_WORDS + "\n\nThe gain is 1.02 times the reference, with a 95 percent interval "
+                                 "from 0.98 to 1.06.\n")
+    cmd_attach(v, A(by="agent:analyst", file=str(tmp / "f-m3.md")))
+    words = copy_of(RESULT_WORDS)
+    words["means"] = "Over the held-out days the product does not meet it, as the interval shows plainly."
+    said = _refusal(_result_page, v, tmp, words)
+    check(f"0.61 review M3: an estimate's page whose words give a verdict in the design's words is refused ({said[:90]})",
+          "in the design's words: \"does not meet it\"" in said)
+    check("0.61 review M3: the skills that write the page and the paper read the design's words, and give none for an estimate",
+          "in the design's words either" in (FACTORY / "agents/analyst/skills/write-the-result-page/SKILL.md").read_text()
+          and "`results.design`" in (FACTORY / "agents/writer/skills/draft-from-facts/SKILL.md").read_text())
+    two = _validation_study(tmp, "rv-m5", kind="estimate")
+    plan = two.plan()
+    plan["estimates"].append(dict(copy_of(plan["estimates"][0]), id="e2"))
+    check("0.61 review M5: a validation with two items of role primary is refused",
+          "a validation has one primary metric, and 2 items are of role primary (e, e2)" in "; ".join(validation_plan_problems(plan, two)))
+    plan["estimates"][1]["role"] = "secondary"
+    plan["estimates"][1]["coverage_evidence"] = dict(plan["estimates"][1]["coverage_evidence"], path="estimates.e2")
+    sec = {"estimates": {"e": {"coverage_when_true": 0.94, "computed_over": ["kind"]},
+                         "e2": {"coverage_when_true": 0.94, "computed_over": ["known error", "reference error", "representativeness"]}}}
+    rep2 = design_case_report(plan, sec, two)
+    check("0.61 review M2: a case only a secondary item's block names is not found; the primary item's block is the one read",
+          [c["id"] for c in rep2["refused"]] == ["known error", "reference error", "representativeness"] and not rep2["found"])
+    fac = _design_factory(tmp, "rv-l")
+    s = _design_study(tmp, "rv-l1", fac)
+    plan = s.plan()
+    plan["design"] = None
+    check("0.61 review L1: `design` left empty says what it takes, not that the plan could not be read",
+          "`design`: the design's name; leave the key out" in "; ".join(check_plan(plan, s)))
+    bad = copy_of(TRIAL_DESIGN)
+    bad["parts"][0]["form"] = ["list"]
+    bad["study_kinds"] = [["estimate"]]
+    check("0.61 review L2: a design whose form or kinds are lists is refused in words, not with a traceback",
+          any("`form` is one of" in q for q in common.design_problems(bad)) and any("`study_kinds`" in q for q in common.design_problems(bad)))
+    st = settings_tool()
+    os.environ[st.HOME_VARIABLE] = str(tmp / "home-rv")
+    g = _design_factory(tmp, "rv-l3", where="group", design=dict(copy_of(TRIAL_DESIGN), words={"name": "x"}))
+    found = definition_tool().validate(g)[0]
+    check("0.61 review L3: a group's malformed design that no plan names is refused by the validator",
+          any(q.startswith("settings: the group layer's design `trial`") and "`request` is a paragraph" in q for q in found))
+    g = _design_factory(tmp, "rv-l4", where="group")
+    s = _design_study(tmp, "rv-l4-study", g)
+    check("0.61 review L4: a layer's design is cited by its file's name in the repository, never a path of this machine",
+          design_of_plan(s.plan(), s)["file"] == "group-settings.yaml"
+          and _design_factory and design_of_plan(_design_study(tmp, "rv-l4b", _design_factory(tmp, "rv-l4s", where="study")).plan(),
+                                                _design_study(tmp, "rv-l4c", _design_factory(tmp, "rv-l4t", where="study")))["file"] == "factory/settings.yaml")
+    check("0.61 review L8: `sf.py settings --why designs` names the designs, not their bodies",
+          st.why(st.resolve(g), "designs")[0] == "designs = [trial]")
+    both = _design_factory(tmp, "rv-m7-twice", where="group")
+    other = dict(copy_of(TRIAL_DESIGN), description="Another fixture design of the same name, given by the study.")
+    _layer(both / "settings.yaml", {"designs": [{"name": "trial", **other}]})
+    check("0.61 review M7: two layers giving different designs of one name are refused",
+          any("both give a design named `trial`" in q for q in st.resolve(both)["problems"]))
+    yours = _settings_repo(tmp, "rv-m7-yours")
+    _layer(tmp / "home-rv" / "settings.yaml", {"designs": [{"name": "trial", **copy_of(TRIAL_DESIGN)}]})
+    check("0.61 review M7: `designs` in your own layer and on the command line is refused",
+          any("the you layer" in q and "is set only in a committed layer" in q for q in st.resolve(yours)["problems"])
+          and any(q.startswith("--set: `designs` is set only in a committed layer") for q in st.resolve(_settings_repo(tmp, "rv-m7-cli"),
+                  ["designs=[{name: trial}]"])["problems"]))
+    (tmp / "home-rv" / "settings.yaml").unlink()
+    est = _validation_study(tmp, "rv-m7-notes")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        cmd_check_plan(est, A(by="agent:analyst"))
+    check("0.61 review M7: check-plan of a validation registered as an estimate does not ask about the requirement",
+          "`design_parts.requirement`" not in buf.getvalue() and "`design_parts.requirement_from`" not in buf.getvalue())
+    old, new = _settings_repo(tmp, "rv-sum-a"), _settings_repo(tmp, "rv-sum-b")
+    (new / "designs" / "trial.yaml").write_text(yaml.safe_dump(TRIAL_DESIGN, sort_keys=False))
+    added = definition_tool().summary(old, new)
+    (old / "designs" / "trial.yaml").write_text(yaml.safe_dump(dict(TRIAL_DESIGN, description="A changed fixture design for the self-test here."), sort_keys=False))
+    changed = definition_tool().summary(old, new)
+    check("0.61 review M7: the validator's summary names a design added and a design changed",
+          any("the study design `trial` is added" in q for q in added) and any("the study design `trial` is changed" in q for q in changed))
+
+
+ROUND_061 += (_selftest_061_review,)

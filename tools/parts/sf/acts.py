@@ -408,7 +408,7 @@ def manifest_now(study: Study, plan: dict, ev: list, factory: Path, act: str) ->
            # the study's library as it stands (factory version 0.53.0): what the plan cites and the works' roles, bound with the request
            "library": library_sha(study),
            # the study's design (factory version 0.61.0): its name, where it comes from and its checksum, bound with the request
-           "design": design_bound(study, plan, factory) if act == "registration" else design_frozen_bound(study)}
+           "design": design_bound(study, plan, factory)}
     fresh = ((plan.get("data") or {}).get("held_out") or {}).get("held_out_data")
     if fresh is not None:  # the proposal and, for a random hold-out, its seed: a change to either after the request shows
         f = study.path(fresh)
@@ -1069,7 +1069,8 @@ def registration_summary(study: Study, got: dict, factory: Path) -> list:
     out += ["", "## What is published", ""] + (published_in_words(plan, study) if plan.get("published") else [
         "The plan cites no published work (`published`), and nothing says whether any was searched for. Ask what is known before you approve."])
     out += ["", "## The rivals the plan names", ""] + rivals_in_words(plan, got.get("rivals"), study)
-    out += ["", "## The study's design", ""] + design_in_words(plan, got.get("design_cases"), study)
+    designed = design_in_words(plan, got.get("design_cases"), study)  # 0.61.0: no section for a plan of no design
+    out += (["", "## The study's design", ""] + designed) if designed else []
     out += ["", "## What would count for and against (the plan's rules)", ""] + ["    " + ln for ln in got["shown"]] + [""]
     out += ["## The settings that touch the science, frozen at the registration", ""] + frozen_in_words(d.get("settings")) + [""]
     out += ["## The held-out data that will check the idea, and why it was chosen", ""]

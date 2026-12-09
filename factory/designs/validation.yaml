@@ -1,9 +1,11 @@
 # A study design of this factory (factory version 0.61.0): a validation, a product or a method set against an independent reference.
 # The form is held in tools/common.py (`design_problems`); docs/TAILORING.md says how a plan names it and states its parts. The plan
 # states every part below before any match-up is made; tools/parts/sf/validation.py adds the checks no form can say: a plan that decides
-# names the requirement and where it comes from, an estimate names none, and the primary metric is one and is not among the others.
+# names the requirement and where it comes from, an estimate names none (the two parts are `missing: either`), and one item is primary.
 # The reference is not the truth: its own uncertainty is a part, and the simulation study carries it as a case. The held-out data are
-# reference sites or periods never matched.
+# reference sites or periods never matched. With sites held out, the held-out window is the whole period, so a test is given no file
+# outside the study that holds a date inside it (A7-02): keep the matched sites' files inside the study folder, where the registration
+# binds them, and let the held-out test's fetch bring the held-out sites' files at the unblinding, never before.
 description: "A product or a method set against an independent reference, with the match-up rule and the metric fixed first."
 study_kinds: [confirmatory, estimate]
 parts:
@@ -29,23 +31,20 @@ parts:
     missing: flagged
   - id: requirement
     asks: "the requirement that counts as success, as a value of the primary metric"
-    missing: flagged
+    missing: either                         # a plan that decides states it, an estimate does not (tools/parts/sf/validation.py)
   - id: requirement_from
     asks: "where the requirement comes from (a mission document, a user's need, a published threshold)"
-    missing: flagged
+    missing: either
   - id: conditions
     asks: "the conditions reported separately (settings, seasons, sources of the reference)"
     form: list
     missing: refused
   - id: tuned_on_reference
-    asks: "whether the product was tuned, calibrated or chosen on any of the reference sites or periods, and which"
-    missing: refused
-  - id: held_out_reference
-    asks: "the reference sites or periods held out, never matched before the unblinding"
+    asks: "whether the product was tuned, calibrated, chosen or already checked against any of the reference sites or periods, and which"
     missing: refused
 cases:
   - id: known error
-    asks: "a known error put into the product at the real match-up positions, which the design must find"
+    asks: "a known error put into the product at the real match-up positions (for sites held out, those of matched sites standing in), which the design must find"
     missing: refused
   - id: reference error
     asks: "the reference's own error put in, as its stated uncertainty says"
@@ -58,9 +57,10 @@ words:
   request: >-
     A validation sets a product against an independent reference whose own uncertainty is stated, with the match-up rule and one
     primary metric fixed before any pair is made. With a requirement and where it comes from, the result reads meets the requirement,
-    does not meet it, or cannot tell. Without one it is an estimate with no verdict, which is what much validation honestly is.
+    does not meet it, or cannot tell. Without one it is an estimate with no verdict, which is what much validation honestly is. The
+    held-out sites or periods are fetched only at the unblinding; the matched sites' files are kept in the study, bound with the plan.
   result_page:
     supported: "meets the requirement"
     refuted: "does not meet it"
     inconclusive: "cannot tell"
-    estimate: "an estimate with no verdict: the plan names no requirement, so nothing is met or missed"
+    estimate: "an estimate with no verdict: no requirement is judged here"

@@ -309,6 +309,7 @@ def render_result(study: Study, plan: dict, ev: list, words: dict, settings: dic
     if not figs and page["figures"]:
         lines += [NO_FIGURE, ""]
     lines += rival_page_lines(study, plan, ev)  # the tool's line for each rival, or that the plan names none (0.60.0)
+    lines += validation_page_lines(study, plan, ev)  # a validation that decides: its requirement and where it comes from (0.61.0)
     lines += [CAVEATS_HEAD, ""] + [f"- {' '.join(str(c).split())}" for c in words["caveats"]] + [""]
     for head in page["sections"]:
         lines += [f"## {head}", "", " ".join(str(words["sections"][head]).split()), ""]
@@ -320,7 +321,7 @@ def render_result(study: Study, plan: dict, ev: list, words: dict, settings: dic
 def budget_words(study: Study, plan: dict, ev: list, text: str) -> int:
     """The words of a page the settings' length counts: the tool's lines on the scientist's own claim, a changed criterion and the rivals
     are not the agent's budget."""
-    rival_lines = {ln for ln in rival_page_lines(study, plan, ev) if ln}
+    rival_lines = {ln for ln in rival_page_lines(study, plan, ev) + validation_page_lines(study, plan, ev) if ln}
     return page_words("\n".join(ln for ln in text.splitlines() if ln not in rival_lines and not ln.startswith((OWN_CLAIM_LINE, CRITERIA_LINE))))
 
 
@@ -331,6 +332,14 @@ def result_page_problems(study: Study, plan: dict, ev: list, text: str, settings
     rival_lines = [ln for ln in rival_page_lines(study, plan, ev) if ln]  # the tool's lines on the rivals (0.60.0)
     if rivals_of(plan) and not all(ln in text.splitlines() for ln in rival_lines):
         p.append("it does not carry the tool's line for each rival the plan names (the lines that begin " + RIVALS_LINE + ")")
+    required = [ln for ln in validation_page_lines(study, plan, ev) if ln]  # a validation that decides (0.61.0, the review's M4)
+    if not all(ln in text.splitlines() for ln in required):
+        p.append("it does not carry the tool's line on the requirement (the line that begins " + REQUIREMENT_LINE + ")")
+    rival_lines += required
+    if is_estimate(plan):  # an estimate gives no verdict, in the design's words either (0.61.0, the review's M3)
+        used = design_verdict_found(study, "\n".join(ln for ln in text.splitlines() if ln not in rival_lines and not ln.startswith(ESTIMATE_LINE)))
+        if used:
+            p.append("it is an estimate with no verdict, and its words give one in the design's words: " + ", ".join(f"\"{w}\"" for w in used))
     n = budget_words(study, plan, ev, text)
     text = "\n".join(ln for ln in text.splitlines() if ln not in rival_lines)  # nor is a number of the rivals' lines one the words give
     if own_claim_of(ev) and not any(ln.startswith(OWN_CLAIM_LINE) for ln in text.splitlines()):

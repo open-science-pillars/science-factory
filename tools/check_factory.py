@@ -897,8 +897,14 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
             bad("acts", f"factory.yaml: `decision.answers` are the four the exploring tool takes, in order: {', '.join(DECISION_ANSWERS)}")
 
     # ---- the settings in layers (factory version 0.52.0): each layer's file against the schema, the group's fixes, the floors
-    for q in settings.resolve(root)["problems"]:
+    resolved_layers = settings.resolve(root)
+    for q in resolved_layers["problems"]:
         bad("settings", q)
+    # a group's or a study's own design (factory version 0.61.0, the review's L3): its form, whether or not a plan names it yet
+    for it in (resolved_layers["keys"].get(common.DESIGNS_KEY) or {}).get("items") or []:
+        d = it["item"]
+        for q in common.design_problems(d, f"the {it['layer']} layer's design `{d.get('name') if isinstance(d, dict) else d}`", named=True):
+            bad("settings", q)
 
     # ---- MCP servers: declared once, named by agents, pinned where a package, credentials from the environment only
     for q in mcp_problems(root, spec, agents):

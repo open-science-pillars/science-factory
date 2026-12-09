@@ -108,7 +108,7 @@ model_may_already_know: "The gauge's record is public, so the model may know rou
 #   primary_metric: "the residual trend over the matched gauges, mm per year"   # the request. A validation that decides (a plan
 #   conditions: [setting, GNSS solution]                 #   of kind confirmatory) also states `requirement` and `requirement_from`;
 #   tuned_on_reference: "No: the product is not adjusted to gauges."   # one with no requirement is an estimate with no verdict.
-#   held_out_reference: "Six gauges drawn at random within settings, never matched."   # Left out, no named design.
+#                                 #   Left out, no named design.
 
 roots:                            # optional: short names for folders outside the study, each a path
   lab: ../../../my-lab-repository #   relative to this study directory; use them as {lab}/...
