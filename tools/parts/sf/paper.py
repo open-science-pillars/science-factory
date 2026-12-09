@@ -720,6 +720,7 @@ def paper_facts(study: Study, plan: dict, ev: list, factory=None) -> dict:
     fin = [e for e in ev if e["kind"] == "unblinding.finished"]
     if not fin:
         raise Refused("the paper draft is written after the unblinding: there is no result to write yet")
+    plan_not_registered(study, ev, "the fact sheet")
     settings = output_settings_of(factory)["paper_draft"]
     venue = dict(common.VENUES[settings["venue"]])
     venue["key"] = settings["venue"]
@@ -753,6 +754,7 @@ def paper_facts(study: Study, plan: dict, ev: list, factory=None) -> dict:
         result["decision_rule"] = rule_in_words(plan)
         result["decision_rule_in_a_paper"] = rule_in_a_paper(plan)  # None when a condition names more than the estimate and its interval
     result["output"] = numbers_at(out_rec, d)
+    result["rivals"] = rival_facts(study, plan, ev)  # 0.60.0: each rival with the result page's line, which the paper repeats and never strengthens
     cites = paper_citations(study, plan)
     people, agents = who_did_what(study, factory)
     page = result_page_words(study, ev)

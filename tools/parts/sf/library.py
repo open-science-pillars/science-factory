@@ -1360,9 +1360,16 @@ def study_library(study) -> list:
     return Library.of_study(study.d).entries()
 
 
-def published_ids(plan: dict) -> list:
+def plan_cites(plan: dict) -> list:
+    """The works the plan's `published` cites, by their library ids."""
     pub = plan.get("published")
     return [str(c["library"]) for c in pub if isinstance(c, dict) and c.get("library")] if isinstance(pub, list) else []
+
+
+def published_ids(plan: dict) -> list:
+    """The works the plan stands on: each its `published` cites, and each a rival's range is taken from (`from`, 0.60.0, the review's L2),
+    asked again for a retraction before the request and at the registration."""
+    return list(dict.fromkeys(plan_cites(plan) + [str(r["from"]) for r in rivals_of(plan) if is_text(r.get("from"))]))
 
 
 def ask_published_retractions(study, by: str) -> list:
@@ -1391,7 +1398,8 @@ def retracted_now(study, plan: dict) -> list:
         if e["id"] in ids and e.get("doi"):
             meta, _ = read_doi(e["doi"])
             if meta and meta["retraction"]["status"] == RETRACTED:
-                out.append(f"{e['id']}, which the plan cites, is retracted ({meta['retraction']['how']}, asked now)")
+                out.append(f"{e['id']}, which the plan " + ("cites" if e["id"] in plan_cites(plan) else "takes a rival's range from")
+                           + f", is retracted ({meta['retraction']['how']}, asked now)")
     return out
 
 

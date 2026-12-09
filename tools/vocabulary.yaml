@@ -428,7 +428,7 @@ words:
       names: "`preliminary-result` as a command, a kind, a file and a value (`--outcome preliminary-result`); `preliminary_result` in a Python name, the factory server's tool and the part tools/parts/explore/preliminary_result.py"
     names: ['explore\.py lead', 'lead\.(recorded|md|json)', 'write-up-a-lead', 'overclaiming-in-leads', 'lead-template', '--read-lead', 'read_lead', 'lead_says', 'lead-noted', 'of_lead_[a-z_]+', 'what_the_lead_shows', 'explore/lead\.py']
     refuse: ['leads?', "lead's"]
-    allow: ['(?<!\ba )(?<!\bthe )(?<!\bno )(?<!\breviewed )(?<!\bits )leads? (to|with)', 'leads_to', 'leads?_with', 'lead-in']
+    allow: ['(?<!\ba )(?<!\bthe )(?<!\bno )(?<!\breviewed )(?<!\bits )leads? (to|with)', 'leads_to', 'leads?_with', 'lead-in', 'lead times?']
 
   - word: 'analysis'
     was: 'look'

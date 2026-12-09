@@ -80,6 +80,25 @@ model_may_already_know: "The gauge's record is public, so the model may know rou
 #                                 #   {none_found: what was searched} and {no_search: that no search was to hand}. Left out,
 #                                 #   the registration request says plainly that the plan cites nothing.
 
+# rivals:                         # for people, checked (factory version 0.60.0): the explanations still in play, named before any
+#   - id: as-before               #   held-out data is read, each in one sentence (`says`), with the range it predicts for a registered
+#     says: "The gauge keeps rising at its 1990 to 2004 rate."   # estimate of this plan (`of`: headline, or the id of one of
+#     predicts: {of: headline, between: [1.5, 2.5]}             #   `estimates`; `between`: [low, high] in its units), or with no
+#   - id: published-speed-up      #   `predicts` when it is about a pattern rather than a number: then it is kept as words.
+#     says: "The rise sped up by the amount the reanalysis reports."
+#     predicts: {of: headline, between: [3.0, 4.5]}
+#     from: smith2019             #   the work of the study's library the range is taken from (a range tied to a published number
+#                                 #   is harder to caricature than one written to lose). The plan check warns of two ranges that
+#                                 #   overlap as written. At most five rivals. When a rival predicts a range, the simulation study's
+#                                 #   output record carries how often this design would rule each rival out if another were true:
+#                                 #   `rivals: {tested_rivals: {id: {of, between}}, put_in: {id: the value put in as true, inside its
+#                                 #   range}, ruled_out: {true id: {id: rate}}}`, a cell for every pair of rivals of one estimate; the
+#                                 #   registration request shows it, with each pair the design cannot tell apart in either direction,
+#                                 #   and is refused without it or with one that is not for the plan's rivals. After the unblinding
+#                                 #   the result page says of each: ruled out by this record at the interval's level (its interval lies
+#                                 #   wholly outside the range), or still standing. Left out, the registration request says that the
+#                                 #   plan names no rival.
+
 roots:                            # optional: short names for folders outside the study, each a path
   lab: ../../../my-lab-repository #   relative to this study directory; use them as {lab}/...
 

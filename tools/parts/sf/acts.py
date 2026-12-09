@@ -842,6 +842,12 @@ def registration_evidence(study: Study, a) -> dict:
                             + f": {was[0]['data']['reason']}" if was else "") + need)
         for w in pe.get("waived") or []:
             shown.append(f"    WAIVED {w['criterion']}: {w['reason']}")
+    rivals = rivals_table(plan, known)  # factory version 0.60.0: a plan with ranged rivals has the simulation study's table, for its rivals
+    if ranged_rivals(plan) and not rivals["reported"]:
+        raise Refused("the plan's rivals predict ranges, and " + NO_TABLE)
+    if rivals["problems"]:
+        raise Refused("the simulation study's table of rivals is not for the plan's rivals as they stand: " + "; ".join(rivals["problems"][:4])
+                      + ". A table that is not the plan's would mislead the people registering; run the simulation study again on the plan as it is")
     request = request_of(ev)
     if request:
         on_disk = sha_file(study.d / request["file"])
@@ -969,7 +975,7 @@ def registration_evidence(study: Study, a) -> dict:
     for line in decisions_of:
         say(f"the exploratory study this study comes from, and its person's decision, asked now: {line}")
     data["decisions_of"] = decisions_of
-    return {"plan": plan, "ev": ev, "lines": lines, "data": data, "shown": shown, "fresh": fresh, "figures": figures}
+    return {"plan": plan, "ev": ev, "lines": lines, "data": data, "shown": shown, "fresh": fresh, "figures": figures, "rivals": rivals}
 
 
 def cannot_decide(plan: dict, r: dict, pe: dict, block: dict, study=None) -> str:
@@ -1054,6 +1060,7 @@ def registration_summary(study: Study, got: dict, factory: Path) -> list:
     out += fit_in_words(fit) if fit else ([f"From the exploratory study: {came['fit']}"] if came.get("fit") else fit_in_words(None))
     out += ["", "## What is published", ""] + (published_in_words(plan, study) if plan.get("published") else [
         "The plan cites no published work (`published`), and nothing says whether any was searched for. Ask what is known before you approve."])
+    out += ["", "## The rivals the plan names", ""] + rivals_in_words(plan, got.get("rivals"), study)
     out += ["", "## What would count for and against (the plan's rules)", ""] + ["    " + ln for ln in got["shown"]] + [""]
     out += ["## The settings that touch the science, frozen at the registration", ""] + frozen_in_words(d.get("settings")) + [""]
     out += ["## The held-out data that will check the idea, and why it was chosen", ""]
@@ -1183,8 +1190,8 @@ def registration_top(study: Study, got: dict, recommend: str, why: str, asked: l
     reviewed = came.get("review_of_the_preliminary_result") or ""
     return common.layered_summary(local="registration" if local else False,
         title=f"Request to register the plan: {plan['study']}",
-        estimate_so_far=preliminary_result_headline(came),
-        deciding=(("" if preliminary_result_headline(came) else working_headline(study, plan, came)) + f"Whether to register the plan of {plan['study']}"
+        estimate_so_far=preliminary_result_headline(came) or working_headline(study, plan, came),  # above the summary (0.60.0: the 150 words)
+        deciding=(f"Whether to register the plan of {plan['study']}"
                   + (f", an estimate of {estimate_of(plan)[0].lower() + estimate_of(plan)[1:]}. " if is_estimate(plan) and estimate_of(plan) else
                      f": {words_of(plan['question'], 10 if headline_of(plan) else 12)} ")
                   + ("Registered, its held-out data is unblinded once" + (": an estimate registered in advance, no verdict." if is_estimate(plan) else ".")
@@ -1229,16 +1236,16 @@ def preliminary_result_headline(came: dict | None) -> str:
 
 
 def working_headline(study: Study, plan: dict, came: dict | None = None) -> str:
-    """The first words of a registration request for a study that does not come from a preliminary result: the working-data test's number,
-    the plan's quantity on the data already seen; or a plain word that it gives none. A study from an exploratory study shows the
-    preliminary result instead, above the summary (preliminary_result_headline; factory version 0.49.1: the working-data test's number,
-    shown there before as the estimate so far, is the plan's quantity on a window of the working data, often another quantity
-    than the preliminary result; the details give it under its own name)."""
+    """The estimate so far of a registration request for a study that does not come from a preliminary result, shown above the summary: the
+    working-data test's number, the plan's quantity on the data already seen; or a plain word that it gives none. A study from an
+    exploratory study shows the preliminary result there instead (preliminary_result_headline; factory version 0.49.1: the working-data
+    test's number is the plan's quantity on a window of the working data, often another quantity than the preliminary result; the details
+    give it under its own name). Until 0.60.0 it stood inside the summary, whose 150 words it could fill with a long `headline.of`."""
     if not headline_of(plan):
         return ""
     hv = working_values(study, plan)
-    return (f"Estimate so far (data already seen): {headline_words(hv)}. " if hv else
-            "The working data's output record gives no estimate with its interval. ")
+    return (f"On the data already seen: {headline_words(hv)}." if hv else
+            "The working data's output record gives no estimate with its interval.")
 
 
 def cmd_request_registration(study: Study, a) -> None:

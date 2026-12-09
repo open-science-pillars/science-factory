@@ -308,6 +308,7 @@ def render_result(study: Study, plan: dict, ev: list, words: dict, settings: dic
         lines += [f"![{f['caption']}]({f['file']})", "", f"*{' '.join(str(f['caption']).split())}*", ""]
     if not figs and page["figures"]:
         lines += [NO_FIGURE, ""]
+    lines += rival_page_lines(study, plan, ev)  # the tool's line for each rival, or that the plan names none (0.60.0)
     lines += [CAVEATS_HEAD, ""] + [f"- {' '.join(str(c).split())}" for c in words["caveats"]] + [""]
     for head in page["sections"]:
         lines += [f"## {head}", "", " ".join(str(words["sections"][head]).split()), ""]
@@ -316,11 +317,22 @@ def render_result(study: Study, plan: dict, ev: list, words: dict, settings: dic
     return "\n".join(lines)
 
 
+def budget_words(study: Study, plan: dict, ev: list, text: str) -> int:
+    """The words of a page the settings' length counts: the tool's lines on the scientist's own claim, a changed criterion and the rivals
+    are not the agent's budget."""
+    rival_lines = {ln for ln in rival_page_lines(study, plan, ev) if ln}
+    return page_words("\n".join(ln for ln in text.splitlines() if ln not in rival_lines and not ln.startswith((OWN_CLAIM_LINE, CRITERIA_LINE))))
+
+
 def result_page_problems(study: Study, plan: dict, ev: list, text: str, settings: dict) -> list:
     """Why a result page is not one the settings allow, in words: over its words or figures, without the number with its interval, the
     standing or the caveat that changes the conclusion, without a section the settings add, or with a number no output record holds."""
     page, p = settings["result_page"], []
-    n = page_words("\n".join(ln for ln in text.splitlines() if not ln.startswith((OWN_CLAIM_LINE, CRITERIA_LINE))))  # the tool's lines are not the agent's budget
+    rival_lines = [ln for ln in rival_page_lines(study, plan, ev) if ln]  # the tool's lines on the rivals (0.60.0)
+    if rivals_of(plan) and not all(ln in text.splitlines() for ln in rival_lines):
+        p.append("it does not carry the tool's line for each rival the plan names (the lines that begin " + RIVALS_LINE + ")")
+    n = budget_words(study, plan, ev, text)
+    text = "\n".join(ln for ln in text.splitlines() if ln not in rival_lines)  # nor is a number of the rivals' lines one the words give
     if own_claim_of(ev) and not any(ln.startswith(OWN_CLAIM_LINE) for ln in text.splitlines()):
         p.append("it does not say that the study tests the scientist's own claim (the tool's line that begins " + OWN_CLAIM_LINE + ")")
     if criteria_alert(ev) and criteria_alert(ev) not in text.splitlines():
@@ -357,6 +369,16 @@ def result_page_problems(study: Study, plan: dict, ev: list, text: str, settings
         p.append("it gives numbers that no output record of this study holds: " + ", ".join(dict.fromkeys(loose)) + " (every number on the "
                  "page is one a run recorded; say the others in words, or leave them to the finding)")
     return p
+
+
+def plan_not_registered(study: Study, ev: list, what: str) -> None:
+    """Refuse an output read from the plan when the plan on disk is not the registered one, as the unblinding refuses it (the review of 0.60.0,
+    M1): the result page and the fact sheet hold the registered plan's headline and rivals, never one added after the unblinding."""
+    reg = study.last("registration.recorded")
+    if reg and reg["data"].get("plan_sha") != study.plan_sha():
+        raise Refused(f"the analysis plan changed after the registration, and {what} holds the registered plan's headline and rivals, not the plan "
+                      "as it is now: put the registered plan back (`git checkout` of analysis-plan.yaml); a rival thought of after the unblinding "
+                      "belongs in the finding's words, or in a new study. Nothing was written")
 
 
 def result_written(ev: list):
@@ -406,6 +428,7 @@ def cmd_result(study: Study, a) -> None:
         raise Refused("the result page is written at the finding step, after the finding is attached (`sf.py attach`); there is none in force")
     if study.last("sign-off.recorded"):
         raise Refused("the sign-off is made; the page was refreshed with its standing then, and nothing is written after it")
+    plan_not_registered(study, ev, "the result page")
     settings = output_settings_of(factory)
     src = Path(a.file).resolve()
     try:
@@ -423,8 +446,9 @@ def cmd_result(study: Study, a) -> None:
     (study.d / RESULT_FILE).write_text(text)
     study.append(a.by, "result.written", {"file": RESULT_FILE, "sha": sha_file(study.d / RESULT_FILE), "words_sha": sha_file(src),
                                           "finding_sha": attached_finding(ev)["data"]["sha"], "words": page_words(text)})
-    print(f"result page written: {RESULT_FILE} ({page_words(text)} of {settings['result_page']['words']} words). Next: the review agent "
-          "reads it with the finding; the request to sign off shows it first.")
+    print(f"result page written: {RESULT_FILE} ({budget_words(study, plan, ev, text)} of {settings['result_page']['words']} words; the tool's lines on "
+          "the scientist's own claim, a changed criterion and the rivals are not counted). Next: the review agent reads it with the finding; the "
+          "request to sign off shows it first.")
 
 
 def result_for_the_request(study: Study) -> list:
