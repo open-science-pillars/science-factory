@@ -1293,7 +1293,9 @@ def cmd_check_request(study: Study, a) -> None:
     """Does the request in the study still match the files it was made from? The pull request's required check."""
     if a.act not in ("registration", "sign-off", RETRY_ACT):
         raise Refused("`--act` is registration, sign-off or retry")
-    problems = request_problems(study, a.act, Path(getattr(a, "factory", None) or FACTORY))
+    asked, done = study.last(f"{a.act}.requested"), study.last("registration.recorded")
+    after = a.act == "registration" and done is not None and (asked is None or done["seq"] > asked["seq"])  # registered on it (0.62.2)
+    problems = request_problems(study, a.act, Path(getattr(a, "factory", None) or FACTORY), skip=AFTER_REGISTRATION if after else ())
     if problems:
         raise Refused(f"the {a.act} request does not match the files as they stand: " + "; ".join(problems[:8])
                       + f". Prepare it again (`sf.py request-{a.act}`), and have it approved as it then stands")
@@ -1334,6 +1336,28 @@ def cmd_registration(study: Study, a) -> None:
 AFTER_REGISTRATION = ("library",)  # what may change after the registration, each change in the study log (the library's, through `sf.py library`)
 
 
+def left_out_problems(study: Study, skip: tuple) -> list:
+    """What the unblinding's check leaves out of the comparison is still held to the study log (0.62.2): the library, to its last
+    `library.written`, so a library changed through the tool goes on and one changed outside it is refused."""
+    if "library" not in skip:
+        return []
+    try:
+        Library.of_study(study.d).entries()
+    except Refused as r:
+        return [str(r)]
+    return []
+
+
+def held_settings_problems(study: Study, manifest: dict, text: str, factory, skip: tuple) -> list:
+    """The request's science settings, held to the layers as they stand until the registration; at the unblinding's check (`skip`) to
+    the ones the registration froze (0.62.2), since a later change in any layer cannot move a registered study (docs/SETTINGS.md)."""
+    frozen = ((study.last("registration.recorded") or {}).get("data") or {}).get("settings")
+    carried = manifest.get("settings") if isinstance(manifest, dict) else None
+    if skip and isinstance(frozen, dict) and isinstance(carried, dict) and carried == frozen:
+        return carried_settings_problems(study, manifest, text, factory, layers=False)
+    return carried_settings_problems(study, manifest, text, factory)
+
+
 def request_problems(study: Study, act: str, factory: Path, merged: dict | None = None, skip: tuple = ()) -> list:
     """Why a request in the study no longer matches the files it was made from, in plain words; empty when it does. With
     `merged` (the manifest as the merge commit holds it, read by `merge_problems`), the files here are held to that manifest
@@ -1346,7 +1370,7 @@ def request_problems(study: Study, act: str, factory: Path, merged: dict | None 
             text = (study.d / folder / "EVIDENCE.md").read_text()
         except OSError:
             text = ""
-        carried = carried_settings_problems(study, merged, text, factory)
+        carried = held_settings_problems(study, merged, text, factory, skip) + left_out_problems(study, skip)
         with settings_of_the_request(study, merged):
             here = manifest_now(study, checked_plan(study), study.events(), factory, act)
         return carried + manifest_difference({k: v for k, v in merged.items() if k in here and k not in skip},
@@ -1359,7 +1383,7 @@ def request_problems(study: Study, act: str, factory: Path, merged: dict | None 
     if asked.get("evidence_summary_sha") != sha_text(text):
         return ["the evidence summary (EVIDENCE.md) is not the one the manifest names: it was edited after the request was prepared"]
     plan = checked_plan(study)
-    carried = carried_settings_problems(study, asked, text, factory)
+    carried = held_settings_problems(study, asked, text, factory, skip) + left_out_problems(study, skip)
     late = forecast_request_problem(study, plan) if act == "registration" else None  # a forecast overtaken by its window (0.62.0)
     with settings_of_the_request(study, asked):
         here = manifest_now(study, plan, study.events(), factory, act)
@@ -1742,7 +1766,7 @@ def random_draw_at_the_unblinding(study: Study, plan: dict, registration: dict, 
             raise Refused("a random hold-out in local mode is drawn from the random value the study's first local registration made and kept in "
                           "the acts ledger, and " + ("the registration is not in this machine's ledger" if standing not in LOCAL_CONFIRMED else
                                                      "the ledger holds no such value for this study (a registration made by older tools): the "
-                                                     "person registrations again on this machine")
+                                                     "person registers again on this machine")
                           + ". Nothing was unblinded and the unblinding is not used up")
         kept = first["random_hold_out"]
         got = held_out_tool().draw_at_the_local_registration(fresh["proposal"], kept["value"], fresh["sha256"])
@@ -1776,7 +1800,7 @@ def start_unblinding(study: Study, plan: dict, test: str, by: str, f, factory=No
         raise Refused("the tools changed after the registration (the registration binds tools/ with sha256 "
                       f"{str(registered_definition['tools'].get('sha256'))[:16]}, {registered_definition['tools'].get('files')} files; here it is "
                       f"{tools_here['sha256'][:16]}, {tools_here['files']} files): the tools a study is opened with are the tools it was "
-                      "registered with. Nothing was unblinded and the unblinding is not used up. Check out the registered tools, or registration again")
+                      "registered with. Nothing was unblinded and the unblinding is not used up. Check out the registered tools, or register again")
     links = definition_tool().links_in(Path(factory or FACTORY).resolve())
     if links:
         raise Refused("the factory holds a symlink (" + ", ".join(links[:4]) + "): a factory is the files themselves, "
@@ -1992,7 +2016,10 @@ def cmd_unblind(study: Study, a) -> None:
     if a.test not in HELD_OUT_TESTS:
         raise Refused(f"{a.test} is not a test on held-out data")
     study.check_actor(a.by)
-    plan = checked_plan(study)
+    try:
+        plan = checked_plan(study)
+    except Refused as r:  # ends as every refusal at this step does (0.62.2)
+        raise Refused(str(r).rstrip(". ") + ". Nothing was unblinded and the unblinding is not used up") from None
     spec = plan["tests"].get(a.test)
     if not spec:
         raise Refused(f"{a.test} is not in the plan")
