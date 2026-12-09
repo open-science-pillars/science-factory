@@ -327,7 +327,8 @@ def authors_of(given) -> list:
 
 def full_text_of(e: dict) -> str | None:
     """The text of a work in your library, read from the file kept beside it: a text file, or a PDF through pdftotext where it is
-    installed; None when your library holds no text of it."""
+    installed, read both with its layout kept and in reading order (factory version 0.59.0: on a page of two columns the layout runs each
+    line across both, so a passage that passes a line end in one column was not found); None when your library holds no text of it."""
     mine = None
     try:
         mine = next((x for x in Library.yours().entries() if (e.get("doi") and x.get("doi") == e.get("doi"))
@@ -340,8 +341,8 @@ def full_text_of(e: dict) -> str | None:
     if f.suffix.lower() in TEXT_SUFFIXES:
         return f.read_text(errors="replace")
     if f.suffix.lower() == ".pdf" and shutil.which("pdftotext"):
-        done = subprocess.run(["pdftotext", "-layout", str(f), "-"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
-        return done.stdout if done.returncode == 0 else None
+        read = [subprocess.run(["pdftotext", *how, str(f), "-"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120) for how in (["-layout"], [])]
+        return "\n\n".join(d.stdout for d in read if d.returncode == 0) or None
     return None
 
 
@@ -756,8 +757,9 @@ def library_read(a) -> int:
         raise Refused(f"{lib.name()} has no entry {a.id}: add the work first (`sf.py library add`, or the skill find-the-literature)")
     e["readings"] = list(e.get("readings") or []) + [{"read": a.read, "at": at, "by": a.by, **({"model": model} if model else {}), "at_time": now()}]
     lib.save(entries, a.by, model, f"a reading of {a.id} recorded ({a.read})")
-    print(f"reading recorded on {a.id} in {lib.name()}: {a.read}, at {at}. How much of the work was read now counts as {read_most(e)}, "
-          "as declared; nothing checks a reading. Its passages are added with `sf.py library passage`.")
+    print(f"reading recorded on {a.id} in {lib.name()}: {a.read}, at {at}. How much of the work was read now counts as {read_of(e)}, "
+          "as declared" + (" (the work's reading note counts as it says)" if any(x.get("note") for x in e.get("readings") or []) else "")
+          + "; nothing checks a reading. Its passages are added with `sf.py library passage`.")
     return 0
 
 

@@ -1,7 +1,7 @@
 # The root of this factory: a science factory, as code.
 #
 # The factory is this folder: this file, agents/, skills/, harnesses/,
-# runners/, scorers/, templates/, checkers.yaml and
+# runners/, routines/, scorers/, templates/, checkers.yaml and
 # change-log.jsonl. `tools/check_factory.py` validates all of it (every key is
 # known, every name is a path, every reference resolves) and gives one of three
 # results: valid, invalid, or not validated, which is never a pass.
@@ -27,7 +27,7 @@
 
 schemaVersion: science-factory/v1alpha1   # the form of these files; the tool refuses a version it does not know
 name: science-factory
-version: 0.58.0                           # the content of this factory; every change to it is in the change log
+version: 0.59.0                           # the content of this factory; every change to it is in the change log
 description: "Tests claims honestly: a plan registered before the held-out data that checks it is unblinded, once, with agents doing the labor and a tool keeping the order."
 alias: built-in-example                   # a short name for this factory, for a label such as factory:built-in-example
 product: a signed finding, or a recorded negative result

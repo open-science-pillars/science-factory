@@ -82,6 +82,10 @@ KEYS = {
     "outputs.paper_draft.genre": {"kind": "writing", "default": None,
                                   "form": (lambda v: v is None or v in GENRE_NAMES, "one of " + ", ".join(GENRE_NAMES) + ", or nothing"),
                                   "means": "the kind of paper: its usual figures, sections and lengths, a figure plan first, the process in the Supporting Information"},
+    # factory version 0.59.0: whether the writer drafts the Introduction and the Discussion from the reading notes and how the results divide
+    "outputs.paper_draft.draft_from_readings": {"kind": "writing", "default": True, "form": (lambda v: isinstance(v, bool), "true or false"),
+                                                "means": "whether the writer drafts the Introduction and the Discussion from its reading notes, each marked as a "
+                                                         "draft for the authors to rewrite; false leaves both to the scientist, with their evidence in the notes"},
     "outputs.paper_draft.writing_sample": {"kind": "writing", "default": None,
                                            "form": (_sample, "a path from the repository's top (no `..`, not absolute), or nothing"),
                                            "means": "a sample of your own writing, which the draft and the referee pass follow for voice"},

@@ -21,7 +21,11 @@ FIGURES_IN_A_PLAN = (3, 4)  # the writer proposes three or four figures
 REPEATED_WORDS, REPEATED_TIMES = 6, 3  # a phrase of six words or more, used three times, is refused
 REPEATS_RESULTS = 0.8  # a summary sentence whose words are this much a Results sentence's is flagged
 DRAFTED, EDITED, YOURS, FROM_A_WORK = "drafted from facts", "edited by you from a draft", "written by you", "from a work"
-ORIGINS_OF_A_PARAGRAPH = (DRAFTED, EDITED, YOURS)
+# factory version 0.59.0: a paragraph of the Introduction or the Discussion the writer drafted from its reading notes and from how the published
+# results divide: a draft for the authors to rewrite, flagged until they edit it (it is then edited by you from a draft) or say it stands
+DRAFTED_FROM_READINGS = "drafted from readings"
+DRAFTED_STANDS = "drafted.stands"  # the scientist's word that a section's drafted paragraphs stand, in the manuscript log
+ORIGINS_OF_A_PARAGRAPH = (DRAFTED, DRAFTED_FROM_READINGS, EDITED, YOURS)
 TOOL_ACTOR = "tool:sf.py"  # the tool, when it writes as the scientist's setting asks (outputs.paper_draft.after_sign_off)
 TOOL_SECTIONS = ("Open Research", "Use of AI", "Author Contributions", "References")  # written by the tool from the record
 YOUR_SECTIONS = ("Introduction", "Discussion")  # the scientist's argument; the writer leaves them, and carries what you write in them
@@ -35,6 +39,8 @@ STOP_WORDS = {"about", "after", "again", "against", "among", "being", "between",
 class Manuscript:
     """The manuscript log of one paper draft: every step of the writer and every version of the draft, each line chained to the one
     before it by hash, as the study log is. It lives beside the draft, outside the study and its record."""
+
+    called = "manuscript log"  # what this log is called in a refusal (a routine's journal is chained the same way, factory version 0.59.0)
 
     def __init__(self, out: Path):
         self.out = Path(out)
@@ -56,9 +62,9 @@ class Manuscript:
                 e = json.loads(line)
                 body = {k: e[k] for k in ("seq", "at", "by", "model", "kind", "data")}
             except (ValueError, KeyError, TypeError):
-                raise Refused(f"the manuscript log {self.log} is not one the tool wrote: line {n + 1} is not an event of it")
+                raise Refused(f"the {self.called} {self.log} is not one the tool wrote: line {n + 1} is not an event of it")
             if e.get("prev") != prev or e["seq"] != len(out) or e.get("hash") != self.digest(prev, body):
-                raise Refused(f"the manuscript log {self.log} does not check out at line {n + 1}: a line was changed, taken out or put in. "
+                raise Refused(f"the {self.called} {self.log} does not check out at line {n + 1}: a line was changed, taken out or put in. "
                               "It is written by the tool only; put it back as the tool wrote it (git checkout)")
             out.append(e)
             prev = e["hash"]
@@ -422,7 +428,8 @@ def rerun_variation(study: Study, folder: Path, found: dict) -> dict:
     return RERUNS[key]
 
 
-NUMBER_IN_TEXT = re.compile(r"(?<![\w.(/])[-\u2212]?\d+(?:\.\d+)?(?![\w/])")  # a number as it stands; not the 3 of 0.27(3), not 2013/APR
+# a number as it stands; not the 3 of 0.27(3), not 2013/APR; a number in brackets of its own, (2022), is one (factory version 0.59.0, the trial's fault C)
+NUMBER_IN_TEXT = re.compile(r"(?<![\w./])(?<!\d\()[-\u2212]?\d+(?:\.\d+)?(?![\w/])")
 
 
 def number_in_passage(value, text: str) -> bool:
@@ -458,9 +465,15 @@ def bracketed_in_passage(value, plus_minus, text: str) -> bool:
 
 
 def confirmed_passages(m) -> dict:
-    """{work: {passage checksum}} the scientist confirmed with the roles and the conclusions (the last confirmation)."""
+    """{work: {passage checksum}} the scientist confirmed with the roles and the conclusions (the last confirmation), and the quotations
+    of the reading notes they gave their word on (factory version 0.59.0, `readings.confirmed`)."""
     c = m.last("literature.confirmed") if m is not None else None
-    return {k: set(v) for k, v in ((c or {}).get("data", {}).get("passages_confirmed") or {}).items()}
+    out = {k: set(v) for k, v in ((c or {}).get("data", {}).get("passages_confirmed") or {}).items()}
+    for e in (m.events() if m is not None else []):
+        if e["kind"] == "readings.confirmed":
+            for k, v in (e["data"].get("passages_confirmed") or {}).items():
+                out.setdefault(k, set()).update(v)
+    return out
 
 
 def passage_standing(e: dict, passage: dict, confirmed: dict) -> str | None:
@@ -1577,7 +1590,19 @@ def unit_origins(versions: list, md: str, facts: dict, tool: set) -> list:
     holds the unit (never against what the writer wrote after you): one most of whose words come from the writer's sentences (an edit
     within a sentence, a split, a merge, a move) was edited by you from a draft; one most of whose words are new was written by you. Who
     and when come from the first version that holds the unit."""
-    first_writer, first_yours, corpus, yours = {}, {}, [], {}
+    first_writer, first_yours, corpus, yours, exact = {}, {}, [], {}, {}
+    # factory version 0.59.0 (the trial's fault A): a unit of yours released on your word (`--rewrite-yours`), and what the release answered,
+    # is no longer yours to find in the writer's units: its sentences do not make the writer's paragraph that took its place yours
+    released = {k for whose, meta, _ in versions if whose == "writer" for k in ((meta.get("rewrote_yours") or {}).get("units") or [])
+                + ((meta.get("rewrote_yours") or {}).get("cleared") or [])}
+    # and every earlier version of a released unit (a near copy of it in a version of yours), since you edited it before you released it
+    freed_texts = {norm(u["text"]) for whose, _, t in versions if whose == "yours" for u in md_units(t) if sha_text(norm(u["text"])) in released}
+    freed = {}
+
+    def is_freed(k: str) -> bool:
+        if k not in freed:
+            freed[k] = sha_text(k) in released or bool(freed_texts and near(k, freed_texts))
+        return freed[k]
     for n, (whose, meta, text) in enumerate(versions):
         for u in md_units(text):
             k = norm(u["text"])
@@ -1588,13 +1613,14 @@ def unit_origins(versions: list, md: str, facts: dict, tool: set) -> list:
                 first_yours.setdefault(k, (n, meta))
                 if counted(u, tool):  # your own sentences: in a version of yours, and no sentence the writer had written before it
                     before_n = {x for m, x in corpus if m < n}
+                    into = exact if is_freed(k) else yours  # a released unit's sentences stay yours word for word, never by likeness (the review's L5)
                     for x in sentences_of(u["text"]):
-                        if len(low_words(x)) >= 5 and norm(x) not in yours and not from_the_writer(x, before_n):
-                            yours[norm(x)] = meta
+                        if len(low_words(x)) >= 5 and norm(x) not in yours and norm(x) not in exact and not from_the_writer(x, before_n):
+                            into[norm(x)] = meta
 
     def your_sentence(x):  # a sentence of yours, or one at least 60 percent like it, wherever it stands (the second recheck's 3)
-        if norm(x) in yours:
-            return yours[norm(x)]
+        if norm(x) in yours or norm(x) in exact:
+            return yours.get(norm(x)) or exact[norm(x)]
         w = low_words(x)
         return next((m for y, m in yours.items() if len(w) >= 5 and difflib.SequenceMatcher(None, low_words(y), w, autojunk=False).ratio() >= 0.6), None)
     out = []
@@ -1603,7 +1629,7 @@ def unit_origins(versions: list, md: str, facts: dict, tool: set) -> list:
             continue
         k = norm(u["text"])
         fw, fy = first_writer.get(k), first_yours.get(k)
-        pasted = [(x, your_sentence(x)) for x in sentences_of(u["text"])] if fw and (not fy or fw[0] < fy[0]) and yours else []
+        pasted = [(x, your_sentence(x)) for x in sentences_of(u["text"])] if fw and (not fy or fw[0] < fy[0]) and (yours or exact) else []
         pasted = [(x, m) for x, m in pasted if m is not None]
         if pasted:  # the writer's unit holds sentences of yours: those are yours, and the unit is judged by its words
             sents = sentences_of(u["text"])
@@ -1617,7 +1643,8 @@ def unit_origins(versions: list, md: str, facts: dict, tool: set) -> list:
             continue
         if fw and (not fy or fw[0] < fy[0]):
             m = fw[1]
-            out.append({"text": k, "sha256": sha_text(k), "section": u["section"], "origin": DRAFTED, "by": m.get("by"),
+            out.append({"text": k, "sha256": sha_text(k), "section": u["section"],
+                        "origin": DRAFTED_FROM_READINGS if u["section"] in YOUR_SECTIONS else DRAFTED, "by": m.get("by"),
                         "model": m.get("model"), "at": m.get("at"), "facts": fact_ids_of(k, facts)})
             continue
         before = {x for n, x in corpus if n < (fy[0] if fy else len(versions))}
@@ -1723,7 +1750,52 @@ def provenance_of(out: Path, md: str, facts: dict, extra: list = (), entries: li
     cites = [{"section": sec, "sentence": s, "sha256": sha_text(s), "origin": FROM_A_WORK, "works": ids,
               "passages": (checked.get(sha_text(s)) or {}).get("relies_on")} for sec, s, ids in citing_sentences(md, tool, entries)]
     counts = {o: sum(1 for p in units if p["origin"] == o) for o in ORIGINS_OF_A_PARAGRAPH}
+    stood = stands_said(m)
+    for p in units:  # factory version 0.59.0: a drafted paragraph the scientist said stands, by its checksum
+        if p["origin"] == DRAFTED_FROM_READINGS and p["sha256"] in stood:
+            p["stands"] = stood[p["sha256"]]
     return {"paragraphs": units, "sentences": cites, "counts": counts, "checked": sum(1 for c in cites if c["passages"])}
+
+
+def stands_said(m: Manuscript) -> dict:
+    """{a paragraph's checksum: who said it stands}: the paragraphs drafted from the readings that the scientist said stand as drafted."""
+    return {u: e["data"].get("told_by") for e in m.events() if e["kind"] == DRAFTED_STANDS for u in e["data"].get("units") or []}
+
+
+def drafted_flags(prov: dict) -> list:
+    """A flag for each of the two sections that holds paragraphs drafted from the readings which the authors have neither edited nor said
+    stand: a draft for them to rewrite, flagged at every draft and every check until then (factory version 0.59.0)."""
+    out = []
+    for sec in YOUR_SECTIONS:
+        left = [p for p in prov["paragraphs"] if p["section"] == sec and p["origin"] == DRAFTED_FROM_READINGS and not p.get("stands")]
+        if left:
+            out.append(f"the {sec} holds {len(left)} paragraph(s) drafted from the readings that the authors have not edited ("
+                       + ", ".join("\"" + " ".join(p["text"].split()[:6]) + " ...\"" for p in left) + "): it is a draft for them to rewrite. The flag ends "
+                       "once they have edited each in draft.md and committed it, or told the writer that the section stands (`sf.py manuscript stands "
+                       f"--section {sec} --told-by \"<their name>\" --in-words \"<what they said>\"`)")
+    return out
+
+
+def manuscript_stands(study: Study, a) -> None:
+    """The scientist's word that a section the writer drafted from the readings stands as drafted, recorded by the writer as they said it
+    (standing: told the agent), with the paragraphs it covers by checksum. Each is then the scientist's in the merge (the review's M2): the writer changes it only on their word."""
+    out, m, model = manuscript_of(study, a)
+    sec = str(getattr(a, "section", "") or "")
+    if sec not in YOUR_SECTIONS:
+        raise Refused("--section is Introduction or Discussion: the two sections the writer drafts from the readings")
+    told_by, in_words = told_words(a)
+    if not told_by:
+        raise Refused("that a drafted section stands is the scientist's word, told to the agent: give it with --told-by and --in-words")
+    if not (out / "draft.md").is_file() or not (out / FACTS_FILE).is_file():
+        raise Refused("there is no draft: write it first (`sf.py paper-draft --words`)")
+    prov = provenance_of(out, (out / "draft.md").read_text(errors="replace"), yaml.safe_load((out / FACTS_FILE).read_text()) or {}, entries=study_library(study))
+    left = [p for p in prov["paragraphs"] if p["section"] == sec and p["origin"] == DRAFTED_FROM_READINGS and not p.get("stands")]
+    if not left:
+        raise Refused(f"the {sec} of the draft as it stands holds no paragraph drafted from the readings that is neither edited nor said to stand. Nothing was recorded")
+    m.append(a.by, model, DRAFTED_STANDS, {"section": sec, "units": [p["sha256"] for p in left], "draft_sha": sha_file(out / "draft.md"),
+                                           "told_by": told_by, "said": in_words, "standing": TOLD})
+    print(f"{len(left)} paragraph(s) of the {sec}, drafted from the readings, stand as drafted, as {told_by} told the agent (standing: {TOLD}). The next "
+          "draft leaves the line that marks the section as a draft off it, and each paragraph is yours: the writer changes it only on your word.")
 
 
 def study_library_at(out: Path) -> list:
@@ -1751,6 +1823,7 @@ def ai_use_from(prov: dict, writer: str | None, model: str | None, drew_figures:
     else:
         s = ("The authors " + " and ".join(x for x in (f"wrote {in_a_list(wrote)}" if wrote else "", f"edited parts of {in_a_list(edited)}" if edited else "") if x)
              + ", as the versions of the draft they committed show.")
+    s += (" " + readings_sentence(prov, writer)) if readings_sentence(prov, writer) else ""
     k = len(prov["sentences"])
     if k and prov["checked"]:
         s += (f" Of the {k} sentences that credit published work, the writer agent checked {prov['checked']} against a passage of the work each "
@@ -1844,6 +1917,15 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
     for u in bef + nw:
         sec_of.setdefault(norm(u["text"]), u["section"])
     restored, gave_way = set(), []  # the writer's units a release puts back in place of yours, no longer weighed as deleted (0.58.0, T20)
+    # factory version 0.59.0 (the trial's fault A): where each released unit stood, between which of the latest version's units it is not
+    # releasing, so that the flag names what of the writer's landed there once the merge is done, not the unit first put back
+    orig = [norm(u["text"]) for u in lat]
+    freed_keys = {norm(r["text"]) for r in release}
+    stood = {}
+    for i, k in enumerate(orig):
+        if k in freed_keys:
+            stood[k] = (next((orig[j] for j in range(i - 1, -1, -1) if orig[j] not in freed_keys), None),
+                        next((orig[j] for j in range(i + 1, len(orig)) if orig[j] not in freed_keys), None))
     for r in release:
         at = next((i for i, u in enumerate(lat) if norm(u["text"]) == norm(r["text"])), None)
         if at is None:
@@ -1860,11 +1942,20 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
         if best is not None:
             lat[at] = dict(best)
             restored.add(norm(best["text"]))
-            gave_way.append(f"{sec or 'the head'}: on your word, your \"{rk[:50]}\" gave way to the writer's \"{norm(best['text'])[:50]}\", "
-                            "which it was made from")
+            # factory version 0.59.0: the writer's units that follow it in its draft, in the same section, and that stand nowhere in yours and were
+            # not deleted by you, come back with it (a section of yours of two paragraphs, released on your word, gives way to the writer's three)
+            run = []
+            for u in bef[bef.index(best) + 1:]:
+                k = norm(u["text"])
+                if u["section"] != sec or k in present or k in deleted or k in mine or u["kind"] == "heading":
+                    break
+                run.append(dict(u))
+                restored.add(k)
+            lat[at + 1:at + 1] = run
+            gave_way.append((sec, rk, norm(best["text"]) if best is not same else None))
         else:
             del lat[at]
-            gave_way.append(f"{sec or 'the head'}: on your word, your \"{rk[:50]}\" gave way; no paragraph of the writer's was put in its place")
+            gave_way.append((sec, rk, None))
         # the review's H2: every earlier version of it you deleted in that section is answered too, not the last alone
         restored |= {k for k in deleted if sec_of.get(k) == sec and (near(k, [rk]) or (best is not None and near(k, [norm(best["text"])])))}
     used = set()
@@ -1880,7 +1971,7 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
         if j is not None:
             used.add(j)
             pos[i] = j
-    put, drop, skipped, groups, moved = {}, set(), [], {}, list(gave_way)
+    put, drop, skipped, groups, moved = {}, set(), [], {}, []
     sm = difflib.SequenceMatcher(None, bef_keys, [norm(u["text"]) for u in nw], autojunk=False)
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
         if tag == "equal":
@@ -1946,7 +2037,25 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
     skipped = list(dict.fromkeys(skipped))
     if not lat:
         merged = nw
-    return units_md(merged), skipped, list(dict.fromkeys(moved)), sorted(restored)
+    said, by_section = [], {}
+    keys = [norm(u["text"]) for u in merged]
+    for sec, rk, made_from in gave_way:  # what of the writer's stands, in the merged draft, where your released unit stood
+        before_it, after_it = stood.get(rk, (None, None))
+        lo = keys.index(before_it) + 1 if before_it in keys else next((i for i, u in enumerate(merged) if u["section"] == sec), len(merged))
+        hi = keys.index(after_it, lo) if after_it in keys[lo:] else len(merged)
+        landed = [u for u in merged[lo:hi] if u["section"] == sec and norm(u["text"]) not in orig and norm(u["text"]) not in mine and u["kind"] != "heading"]
+        prose = [u for u in landed if not norm(u["text"]).startswith(("*[", "*For you", "[To be written"))] or landed
+        mine_now, theirs, made = by_section.setdefault(sec, ([], [], set()))
+        mine_now.append(rk)
+        theirs.extend(norm(u["text"]) for u in prose if norm(u["text"]) not in theirs)
+        made |= {made_from} if made_from else set()
+    for sec, (rks, theirs, made) in by_section.items():  # one line for each section (the review's L4)
+        yours_said = f"your \"{rks[0][:50]}\"" if len(rks) == 1 else f"your {len(rks)} paragraphs (" + ", ".join(f"\"{k[:30]}\"" for k in rks) + ")"
+        said.append(f"{sec or 'the head'}: on your word, {yours_said} gave way to the writer's \"{theirs[0][:50]}\""
+                    + (", which it was made from" if len(rks) == 1 and theirs[0] in made else "")
+                    + (f", and {len(theirs) - 1} more of the writer's paragraphs with it" if len(theirs) > 1 else "")
+                    if theirs else f"{sec or 'the head'}: on your word, {yours_said} gave way; no paragraph of the writer's was put in its place")
+    return units_md(merged), skipped, list(dict.fromkeys(said + moved)), sorted(restored)
 
 
 def deleted_inside(text: str, gone) -> str | None:
@@ -2067,10 +2176,13 @@ def manuscript_check_citations(study: Study, a) -> None:
         shared = {w for w in plain_tokens(body) if len(w) >= 5 and w not in STOP_WORDS} & {w for x in texts for w in plain_tokens(x)}
         if not shared and not numbers:
             p.append(f"\"{s[:60]}\" and the passages it names share no word or number: are they the passages the sentence relies on?")
-        for i in ids:
+        for i in ids:  # factory version 0.59.0 (the trial's fault D): a flag the writer answers, never a refusal; a word test cannot read a
+            # conditional, a conjecture or a sentence about a dispute, and refused three right sentences of one draft
             why = direction_problem(body, i, concl.get(i) or [], numbers)
             if why:
-                p.append(f"\"{s[:60]}\" reverses what the work concludes: {why}")
+                flags.append(f"\"{s[:60]}\" may read as turning around what the work concludes ({why}): where the sentence keeps the work's direction "
+                             f"(a conditional, a conjecture, a sentence about a dispute), your words for it stand as the answer (\"{norm(r['why'])[:80]}\"); "
+                             "where it does not, rewrite it")
         flags += framing_flags(body, ids, concl)
         done.append({"sha256": sha_text(s), "works": ids, "relies_on": {i: relies.get(i) for i in ids}, "supports": "yes", "why": norm(r["why"])})
     if p:
@@ -2086,12 +2198,31 @@ def manuscript_check_citations(study: Study, a) -> None:
           + "".join(f"\nflag: {f}" for f in flags + ([yours_flag] if yours_flag else [])))
 
 
-def yours_statement_flag(prov: dict) -> str:
+def readings_sentence(prov: dict, writer: str | None) -> str:
+    """The sentence of the Use of AI statement on the sections drafted from the readings (factory version 0.59.0): which, and how many of their
+    paragraphs stand as drafted; '' where the draft holds none."""
+    named = lambda sec: "the title" if not sec else sec if sec.lower().startswith("the ") else f"the {sec}"  # noqa: E731
+    from_readings = [p for p in prov["paragraphs"] if p["origin"] == DRAFTED_FROM_READINGS]
+    if not from_readings:
+        return ""
+    secs = list(dict.fromkeys(named(p["section"]) for p in from_readings))
+    k, j = len(from_readings), sum(1 for p in from_readings if p.get("stands"))
+    return (f"The {writer or 'writer'} agent drafted {in_a_list(secs)} from its reading notes on the cited works; {k} paragraph{'s' if k != 1 else ''} of "
+            f"{'them' if len(secs) > 1 else 'it'} stand{'s' if k == 1 else ''} as drafted, "
+            + (f"{'all' if j == k else j} on the authors' word that {'they stand' if k != 1 else 'it stands'}." if j else "which the authors have neither edited nor "
+               "said to stand."))
+
+
+def yours_statement_flag(prov: dict, writer: str | None = None) -> str:
     """The flag for a Use of AI paragraph that is yours: it stands, and the tool says what its own statement would now count, at the
-    citation check and at each draft (after the recheck of 0.57.0, N1)."""
+    citation check and at each draft (after the recheck of 0.57.0, N1); and, where the draft holds paragraphs the writer drafted from its
+    reading notes, the sentence the tool's statement would add (factory version 0.59.0, the review's H1)."""
+    said = readings_sentence(prov, writer)
     return (f"the Use of AI paragraph is yours, so it stands as you wrote it; the tool's own statement would now count {prov['checked']} of the "
             f"{len(prov['sentences'])} sentences that credit published work as checked by the writer agent against their passages, with no person "
-            "having checked them: say so there if you want the paragraph to carry the count")
+            "having checked them: say so there if you want the paragraph to carry the count"
+            + (f". The draft also holds paragraphs the writer drafted from its reading notes, which a paragraph of yours written before them does "
+               f"not say: the tool's own statement would add \"{said}\"" if said else ""))
 
 
 def use_of_ai_block(md: str) -> str | None:
@@ -2122,7 +2253,7 @@ def renew_ai_statement(study: Study, out: Path, m: Manuscript, by: str, model) -
     pure = writer_text(m, last) or md
     tools_own = use_of_ai_block(pure)
     if tools_own is None or norm(old_line) != norm(tools_own):  # the paragraph is yours: it stands, and the count is yours to take
-        return False, yours_statement_flag(prov)
+        return False, yours_statement_flag(prov, writer)
     md, pure = md.replace(old_line, new_line, 1), pure.replace(old_line, new_line, 1)
     draft.write_text(md)
     (out / "draft.tex").write_text(render_tex(md_to_blocks(md, facts), facts))
@@ -2209,12 +2340,13 @@ def manuscript_check_log(study: Study, a) -> None:
 
 def cmd_manuscript(study: Study, a) -> None:
     {"place": manuscript_place, "figures": manuscript_figures, "draw": manuscript_draw, "check-citations": manuscript_check_citations,
-     "revise": manuscript_revise, "respond": manuscript_respond, "check-log": manuscript_check_log}[a.what](study, a)
+     "revise": manuscript_revise, "respond": manuscript_respond, "check-log": manuscript_check_log, "stands": manuscript_stands,
+     "readings": lambda s, x: manuscript_readings(s, x)}[a.what](study, a)  # readings: tools/parts/sf/routine.py, which is read after this file
 
 
 def build_manuscript_parser(p, by_help: str, settings_set: tuple) -> None:
-    """`sf.py manuscript place|figures|draw|check-citations|revise|respond|check-log`, under the parser sf.py made for `manuscript`."""
-    msub = p.add_subparsers(dest="what", required=True, metavar="<place|figures|draw|check-citations|revise|respond|check-log>")
+    """`sf.py manuscript place|figures|draw|check-citations|revise|respond|readings|stands|check-log`, under the parser sf.py made for `manuscript`."""
+    msub = p.add_subparsers(dest="what", required=True, metavar="<place|figures|draw|check-citations|revise|respond|readings|stands|check-log>")
 
     def common_args(q, acts=True):
         q.add_argument("--study", required=True, help="the study directory")
@@ -2252,6 +2384,21 @@ def build_manuscript_parser(p, by_help: str, settings_set: tuple) -> None:
     q = msub.add_parser("respond", allow_abbrev=False, description="the response to a referee's report, written beside the draft, recorded by its checksum")
     common_args(q)
     q.add_argument("--report", default=None, help="the report it answers, as recorded beside the draft (default: the last, referee-report.md for the first)")
+    # factory version 0.59.0: the scientist's word on what a routine's readers returned; the routine itself records no word of a person
+    q = msub.add_parser("readings", allow_abbrev=False, description="the scientist's word on the reading notes and on how the published results divide, "
+                                                                    "recorded as they told the agent; or on an item that failed twice")
+    common_args(q)
+    q.add_argument("--routine", default=None, help="the routine whose run it is about (default: read-the-works)")
+    q.add_argument("--confirm", action="store_true", help="the notes and the paragraph confirmed: the scientist's word, with --told-by and --in-words; it ends the run")
+    q.add_argument("--item", default=None, help="an item that failed twice (a work's id, or the step's id), with --again or --without")
+    q.add_argument("--again", action="store_true", help="with --item: the scientist said to read it again")
+    q.add_argument("--without", action="store_true", help="with --item: the scientist said to go on without it")
+    told(q, "word on the readings")
+    q = msub.add_parser("stands", allow_abbrev=False, description="the scientist's word that a section the writer drafted from the readings stands as "
+                                                                  "drafted, recorded as they told the agent")
+    common_args(q)
+    q.add_argument("--section", required=True, help="Introduction or Discussion")
+    told(q, "word that the section stands")
     q = msub.add_parser("check-log", allow_abbrev=False, description="the manuscript log checked: every line chained by hash")
     common_args(q, acts=False)
 

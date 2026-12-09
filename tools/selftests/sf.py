@@ -3672,6 +3672,19 @@ def selftest() -> int:
                 else:
                     os.environ["SCIENCE_FACTORY_HOME"] = kept_home
                 SETTINGS_CLI[:] = []
+    for fn in globals().get("ROUND_059", ()):  # factory version 0.59.0: the literature read one work at a time, by a routine
+        kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                fn(Path(t).resolve(), check)
+            except Exception as e:  # noqa: BLE001
+                check(f"0.59 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+            finally:
+                if kept_home is None:
+                    os.environ.pop("SCIENCE_FACTORY_HOME", None)
+                else:
+                    os.environ["SCIENCE_FACTORY_HOME"] = kept_home
+                SETTINGS_CLI[:] = []
     for fn in globals().get("ROUND_052", ()):  # factory version 0.52.0: settings in layers
         kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -5171,7 +5184,7 @@ def _selftest_052_layers(tmp: Path, check) -> None:
     check("0.52 the defaults are the values the tools held before: the result page, the paper draft's venues and the usual criteria",
           st.outputs(st.values_of(st.resolve(fac))) == {"result_page": {"words": 250, "figures": 1, "caveats": 3, "sections": []},
                                                          "paper_draft": {"after_sign_off": False, "venue": "plain", "genre": None,
-                                                                         "writing_sample": None}}
+                                                                         "draft_from_readings": True, "writing_sample": None}}  # 0.59.0 adds draft_from_readings
           and tuple(st.VENUE_NAMES) == tuple(common.VENUES) and tuple(st.GENRE_NAMES) == tuple(common.GENRES)
           and st.usual_criteria(st.values_of(st.resolve(fac))) == USUAL_CRITERIA)
     before = definition_tool().tree_checksum(fac)["sha256"]
@@ -7464,7 +7477,8 @@ def _selftest_057_review_m2(tmp: Path, check) -> None:
     manuscript_place(study, A(by="agent:writer", file=str(tmp / "roles-m2.yaml")))
     manuscript_place(study, A(by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, as placed."))
     words = dict(PAPER_WORDS_GOOD, methods=PLAN_WORDS_GOOD["methods"], data=PAPER_WORDS_GOOD["data"][:-1] + " [@toyrecordteam2026].",
-                 results=PAPER_WORDS_GOOD["results"] + " @okoye2024 reported a gain on withheld years.")
+                 results=PAPER_WORDS_GOOD["results"] + " @okoye2024 reported a gain on withheld years.",
+                 conclusions=PAPER_WORDS_GOOD["conclusions"] + " @ruiz2025 found none on such data.")  # 0.59.0 (F): the counts are of the works cited
     said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "m2", words)))
     notes = (out / NOTES_FILE).read_text() if (out / NOTES_FILE).is_file() else ""
     task = (out / TASK_FILE).read_text() if (out / TASK_FILE).is_file() else ""
@@ -8854,7 +8868,8 @@ def _selftest_058_referee_works(tmp: Path, check) -> None:
     check("0.58 referee: the referee's task asks for the two outside checks (a table of works headed Mark, the numbers recomputed with code of "
           "the referee's own, the process checked against the logs), names the model the writer declared, and keeps the reading notes away",
           "a column headed Mark" in task and "code of your own" in task and "study log and this draft's manuscript log" in task
-          and wrote and f"declared the model {wrote['model']}" in task and "reading-notes.md): judge the draft" in task)
+          and wrote and f"declared the model {wrote['model']}" in task and "reading-notes.md, the folder reading-notes/" in task  # 0.59.0: the typed notes too
+          and "): judge the draft" in task)
     check("0.58 referee, after the trial (notes 1 and 4): the task says which factory version wrote it, for which study and draft, not to run "
           "its command from another repository or version, and that the study does not test the scientist's own claim",
           f"by the tools of factory version {factory_version()} for the study at {study.d} and the draft at {out}" in task
@@ -9304,3 +9319,1190 @@ def _selftest_058_review_lows(tmp: Path, check) -> None:
 
 
 ROUND_058 += (_selftest_058_review_lows,)
+
+
+# ---- factory version 0.59.0: the literature read one work at a time, by a routine ---------------------------------------------------------
+# A routine is data the tool holds a run of: one reader for each work, a join, the scientist's word. Each check fails on the tools of
+# 0.58.0 (a name that does not exist there, or another count).
+ROUTINE_SHIPPED = FACTORY / "routines" / "read-the-works.yaml"
+
+
+def _routine_factory(tmp: Path, change=None) -> Path:
+    """A copy of this factory whose routine read-the-works `change` alters (the mapping as read), for a check of what is refused or bounded."""
+    f = tmp / f"factory-{len(list(tmp.glob('factory-*')))}"
+    shutil.copytree(FACTORY, f)
+    spec = yaml.safe_load((f / "routines" / "read-the-works.yaml").read_text())
+    if change:
+        change(spec)
+    (f / "routines" / "read-the-works.yaml").write_text(yaml.safe_dump(spec, sort_keys=False))
+    return f
+
+
+OKAFOR_TEXT = ("Introduction.\nThe gain of the second sensor was 1.03 against the refer-\nence, with degraded readings removed. With every reading kept the gain "
+               "was 0.97, and the two do not differ by more than their intervals.\nSection 2. The interval is one standard error, 0.04.\n")
+
+
+def _routine_study(tmp: Path, git_repo: bool = False) -> tuple:
+    """The paper study with three works to read: foster2011 (method) and klemes1986 (context), which your library keeps no text of, and
+    okafor2019 (comparison), whose full text your library keeps."""
+    study, out = _writer_study(tmp, git_repo=git_repo, place=False)
+    if git_repo:  # your library keeps full texts, so it stands outside the repository (`tmp` is then a folder of the test's own)
+        os.environ["SCIENCE_FACTORY_HOME"] = str(tmp.parent / "home")
+    (tmp.parent / "okafor-2019.txt" if git_repo else tmp / "okafor-2019.txt").write_text(OKAFOR_TEXT)
+    library_add(_lib(None, str(tmp.parent / "okafor-2019.txt" if git_repo else tmp / "okafor-2019.txt"), doi="10.5555/gain-2019",
+                     title="The gain of a second sensor against a reference", authors="Okafor, Ana; Brandt, Lee", year=2019, no_lookup=True))
+    library_add(_lib(study, "10.5555/gain-2019", role="comparison", no_lookup=True, passage_at=["section 1"],
+                     passage=["The gain of the second sensor was 1.03 against the reference"]))
+    return study, out
+
+
+def _note(wid: str, **over) -> dict:
+    """A reading note that meets its contract, read through a fetch tool; `over` replaces parts of it (evidence=... replaces the header)."""
+    n = {"work": wid, "reference": "Foster, G., and Rahmstorf, S. (2011). Global temperature evolution 1979 to 2010. Environmental Research Letters, 6, 044022.",
+         "concludes": "The residuals of the temperature records are described better by an ARMA(1,1) model than by AR(1), so that a trend needs a wider "
+                      "interval than AR(1) gives it.",
+         "second_half": "none", "numbers": [],
+         "quotations": [{"text": "the residuals are better approximated by an ARMA(1,1) model than by AR(1)", "at": "section 2"}],
+         "use": {"may": "cite it for the ARMA(1,1) widening of a trend's interval", "may_not": "cite it for a rate of warming after 2010"},
+         "evidence": {"held": "a fetch tool", "address": "https://example.org/fr2011", "read": "full text",
+                      "searched": [{"for": "which noise model the residuals follow", "how": "asked the fetch tool which model the paper fits to the residuals"}],
+                      "seen": ["section 2, the paragraph on the residuals"]}}
+    n.update(over)
+    return n
+
+
+OKAFOR_NOTE = {"reference": "Okafor, A., and Brandt, L. (2019). The gain of a second sensor against a reference.",
+               "concludes": "The second sensor read 1.03 times the reference once degraded readings were removed, and the authors give one standard error for it.",
+               "second_half": "With every reading kept the gain was 0.97, and the two values do not differ by more than their intervals.",
+               "numbers": [{"value": 1.03, "of": "the gain of the second sensor against the reference", "series": "the paired readings, degraded ones removed",
+                            "adjusted": "adjusted", "years": "not said in the text", "plus_minus": "one standard error, 0.04", "at": "Introduction"}],
+               "quotations": [{"text": "The gain of the second sensor was 1.03 against the reference, with degraded readings removed.", "at": "Introduction"}],
+               "use": {"may": "set 1.03 beside our gain, said as the value with degraded readings removed", "may_not": "give 1.03 without the 0.97 of all readings"},
+               "evidence": {"held": "your library", "read": "full text",
+                            "searched": [{"for": "gain", "how": "grep -n -i gain on the text file"}, {"for": "standard error", "how": "grep -n 'standard error'"}],
+                            "seen": ["Introduction, both sentences", "Section 2"]}}
+
+
+def _write_note(tmp: Path, name: str, note: dict) -> str:
+    f = tmp / f"{name}.yaml"
+    f.write_text(yaml.safe_dump(note, sort_keys=False, allow_unicode=True))
+    return str(f)
+
+
+def _stage(study: Study) -> tuple:
+    """Where a study stands, as the record alone says it: the stages done, the stage it is in and how its two acts stand."""
+    st = stage_of(study, FACTORY)
+    return st["done"], st["stage"], json.dumps(st["acts"], sort_keys=True, default=str)
+
+
+def _routine(study: Study, what: str, **k) -> str:
+    """One routine command on read-the-works; the words of its refusal, or nothing."""
+    fn = {"start": routine_start, "next": routine_next, "done": routine_done, "status": routine_status}[what]
+    return _refusal(fn, study, A(name="read-the-works", **{"by": "agent:coordinating", **k}))
+
+
+def _selftest_059_routine_form(tmp: Path, check) -> None:
+    """A routine's file is refused when it is read for anything a routine is not: a guard, a loop, a vote, a deeper level; a list or a
+    contract the tool does not know; a person's step that is not the last; a failure that does not wait for the person; a role or a skill
+    that is not this factory's. The validator refuses the same file, and names an added routine with its bounds."""
+    def bad(change) -> str:
+        return _refusal(load_routine, _routine_factory(tmp, change), "read-the-works")
+    shipped = load_routine(FACTORY, "read-the-works")
+    said = {
+        "guard": bad(lambda r: r["steps"][1].update({"when": "read.verdict == approved"})),
+        "loop": bad(lambda r: r["steps"][0].update({"until": "accepted", "max_rounds": 3})),
+        "vote": bad(lambda r: r["steps"][0].update({"votes": 3})),
+        "deep": bad(lambda r: r["steps"][1].update({"steps": [{"id": "inner", "role": "writer", "skill": "read-the-works", "returns": "reading-note"}]})),
+        "two": bad(lambda r: r["steps"][1].update({"for_each": "works-that-carry-a-claim"})),
+        "list": bad(lambda r: r["steps"][0].update({"for_each": "every-page-of-the-web"})),
+        "contract": bad(lambda r: r["steps"][0].update({"returns": "whatever-comes"})),
+        "person": bad(lambda r: r["steps"].insert(0, r["steps"].pop())),
+        "records": bad(lambda r: r["steps"][2].update({"role": "writer"})),
+        "failure": bad(lambda r: r["bounds"].update({"on_failure": "go-on"})),
+        "bounds": bad(lambda r: r["bounds"].update({"at_once": 0, "budget": "2h"})),
+        "role": bad(lambda r: r["steps"][0].update({"role": "librarian"})),
+        "skill": bad(lambda r: r["steps"][0].update({"skill": "review-work"})),
+        "none": _refusal(load_routine, FACTORY, "referee-the-draft"),
+    }
+    check(f"0.59 routine: the shipped routine read-the-works loads (one step for each work, a join, the scientist's word; bounds {shipped['bounds']}), and a "
+          "routine the factory does not have is refused with the ones it has",
+          [("for_each" in s, "person" in s) for s in shipped["steps"]] == [(True, False), (False, False), (False, True)]
+          and shipped["bounds"] == {"items": 60, "at_once": 6, "on_failure": "wait-for-the-person"} and len(shipped["steps"][0]["asks"]) == 6
+          and "has no routine `referee-the-draft`" in said["none"] and "read-the-works" in said["none"])
+    check("0.59 routine: a guard, a loop, a vote and a deeper level are each refused when the file is read, by name and with the reason "
+          f"({[said[k][:90] for k in ('guard', 'loop', 'vote', 'deep')]})",
+          "`when`: a routine has no guards" in said["guard"] and "`until`: a routine has no loops" in said["loop"] and "`max_rounds`" in said["loop"]
+          and "`votes`: a routine takes no votes" in said["vote"] and "`steps`: a routine is one level deep" in said["deep"]
+          and "each run once for each item of a list, and a routine has one such step" in said["two"])
+    check("0.59 routine: a list the tool does not draw, a contract it does not check, a person's step that is not the last or that names a role, a "
+          "failure that does not wait for the person and a bound that is no bound are refused"
+          f" ({[said[k][:80] for k in ('list', 'contract', 'person', 'records', 'failure', 'bounds')]})",
+          "is no list the tool draws" in said["list"] and "is no contract the tool checks" in said["contract"]
+          and "a person's step is the last step" in said["person"] and "never by the routine" in said["records"]
+          and "`on_failure` is wait-for-the-person" in said["failure"] and "`at_once` is a whole number, one or more" in said["bounds"]
+          and "the key `budget` is not one a routine has" in said["bounds"])
+    check(f"0.59 routine: a role that is no agent of the factory, and a skill its role may not call, are refused ({said['role'][:90]} | {said['skill'][:90]})",
+          "names the role `librarian`, which is not an agent of this factory" in said["role"]
+          and "names the skill `review-work`, which the role `writer` may not call" in said["skill"])
+    cf = definition_tool()
+    ok = cf.validate(FACTORY, REPO)
+    broken = cf.validate(_routine_factory(tmp, lambda r: r["steps"][0].update({"when": "ready", "skill": "review-work"})), REPO)[0]
+    elsewhere = _routine_factory(tmp)
+    (elsewhere / "routines" / "sub").mkdir()
+    (elsewhere / "routines" / "sub" / "x.yaml").write_text("description: x\n")
+    summary = cf.summary(_routine_factory(tmp, lambda r: r["bounds"].update({"items": 10})), _routine_factory(tmp, lambda r: r["bounds"].update({"items": 200})))
+    gone = _routine_factory(tmp)
+    (gone / "routines" / "read-the-works.yaml").unlink()
+    added = cf.summary(gone, _routine_factory(tmp))
+    check("0.59 routine: the validator holds a routine's file to the same form and to the factory's roles and skills, refuses a file under "
+          "routines/ at any other place, and its summary names an added routine and a change of its bounds"
+          f" ({[q[:80] for q in broken if 'routines/' in q]})",
+          ok == ([], []) and any(q.startswith("form: routines/read-the-works.yaml") and "a routine has no guards" in q for q in broken)
+          and any(q.startswith("references: routines/read-the-works.yaml") and "may not call" in q for q in broken)
+          and any("routines/sub/x.yaml is at no place" in q for q in cf.validate(elsewhere, REPO)[0])
+          and any("TAKE NOTE: the routine `read-the-works`: its bounds were" in q and "200" in q for q in summary)
+          and any("TAKE NOTE: the routine `read-the-works` is added: one run of it may start up to 60 items, 6 at once" in q for q in added))
+
+
+def _selftest_059_run(tmp: Path, check) -> None:
+    """A run of the routine: start says how many readers it may start and refuses more than the bound, fewer than two, and a second start
+    of a live run; next hands out no more than the bound at once, each with its brief; a restart in the middle loses nothing."""
+    study, out = _routine_study(tmp)
+    two_at_once = _routine_factory(tmp, lambda r: r["bounds"].update({"at_once": 2}))
+    two_items = _routine_factory(tmp, lambda r: r["bounds"].update({"items": 2}))
+    stage_before = _stage(study)
+    log_before = [e["kind"] for e in study.events()]
+    said = [_routine(study, "start", factory=str(two_items)), _routine(study, "start", factory=str(two_at_once), works=["foster2011"]),
+            _routine(study, "start", factory=str(two_at_once), works=["foster2011,nobody1999"]), _routine(study, "next"), _routine(study, "done", step="read", item="foster2011", file="x")]
+    check("0.59 run: a start that would pass the routine's bound on items, that reads fewer than two works or names a work the library lacks is "
+          f"refused, and so are next and done before any start; nothing is left behind ({[s[:70] for s in said]})",
+          "would start 3 readers, and the routine read-the-works allows 2" in said[0] and "reads two works or more" in said[1]
+          and "nobody1999 is not a work of the study's library" in said[2] and "no run of read-the-works has been started" in said[3]
+          and "no run of read-the-works has been started" in said[4] and not out.exists())
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        started = _routine(study, "start", factory=str(two_at_once))
+    j = Journal(out, "read-the-works")
+    first = j.events()[0] if j.log.is_file() else {"data": {}}
+    check("0.59 run: start says how many readers the run may start and how many at once, and writes the first line of the run's journal beside "
+          f"the draft, the routine and its bounds in it ({buf.getvalue()[:160]})" + (f" (said: {started[:200]})" if started else ""),
+          not started and "It may start 3 reader(s), one for each of foster2011, klemes1986, okafor2019; at most 2 at once" in buf.getvalue()
+          and j.log == out / "routine-read-the-works.jsonl" and first.get("kind") == "run.started" and first["data"]["items"] == ["foster2011", "klemes1986", "okafor2019"]
+          and first["data"]["routine"]["bounds"]["at_once"] == 2 and first["data"]["run"] == 1)
+    again = _routine(study, "start", factory=str(two_at_once))
+    check(f"0.59 run: a second start of a live run is refused, and says where the run stands ({again[:140]})",
+          "a run of read-the-works is live on STUDY-PD (run 1" in again and len(j.events()) == 1)
+    unasked = _routine(study, "done", by="agent:writer", step="read", item="foster2011", file=_write_note(tmp, "n-f", _note("foster2011")))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        _routine(study, "next", json=True)
+    handed = json.loads(buf.getvalue())
+    more = io.StringIO()
+    with contextlib.redirect_stdout(more):
+        _routine(study, "next")
+    brief = Path(handed["hand_out"][0]["brief"]).read_text() if handed["hand_out"] else ""
+    check("0.59 run: next hands out no more than the bound at once (two of three), a second next hands out nothing while they are out, and an "
+          f"output for an item that was not handed out is refused ({unasked[:90]} | {more.getvalue()[:110]})",
+          [x["item"] for x in handed["hand_out"]] == ["foster2011", "klemes1986"] and "Nothing may start now" in more.getvalue()
+          and "2 at once is the bound" in more.getvalue() and "foster2011 was not handed out" in unasked
+          and [e["kind"] for e in j.events()] == ["run.started", "item.handed-out", "item.handed-out"])
+    check("0.59 run: a reader's brief holds the work's library entry, what the paper may rest on it, the routine's pointed questions, where the "
+          "note goes, the form of the note and the exact command to end with",
+          "Its id: foster2011" in brief and "A passage the library holds, at section 2" in brief and "The analysis plan says of it" in brief
+          and "what was removed?" in brief and f"Write it to {out / 'routine-read-the-works' / 'foster2011.note.yaml'}" in brief and "evidence:" in brief
+          and f"routine done read-the-works --study {study.d} --step read --item foster2011 --file {out / 'routine-read-the-works' / 'foster2011.note.yaml'} --by agent:writer" in brief
+          and "Do not write to the library yourself" in brief and "Your library keeps no text of it" in brief and "with no --study" in brief)
+    ok = _routine(study, "done", by="agent:writer", step="read", item="foster2011", file=_write_note(tmp, "n-f", _note("foster2011")))
+    # a restart: nothing is kept in memory, so a new command reads the journal and finds the run as it stood
+    st = run_state(Journal(out, "read-the-works"), Manuscript(out))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        _routine(study, "next", json=True)
+    after = json.loads(buf.getvalue())
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        _routine(study, "next", json=True, resume=["klemes1986"])
+    resumed = json.loads(buf.getvalue())
+    st2 = run_state(Journal(out, "read-the-works"), Manuscript(out))
+    check("0.59 run: after a restart in the middle the journal gives the run as it stood (one note accepted, one reader out, one waiting); next "
+          "hands out the one more the bound allows, and with --resume naming it the reader that returned nothing is handed out again; nothing accepted is lost"
+          + (f" (said: {ok[:200]})" if ok else ""),
+          not ok and {i: x["status"] for i, x in st["items"].items()} == {"foster2011": "accepted", "klemes1986": "out", "okafor2019": "waiting"}
+          and [x["item"] for x in after["hand_out"]] == ["okafor2019"] and [x["item"] for x in resumed["hand_out"]] == ["klemes1986"]
+          and st2["items"]["foster2011"]["status"] == "accepted" and st2["items"]["klemes1986"]["handed"] == 2
+          and any(e["kind"] == "run.resumed" and e["data"]["items"] == ["klemes1986"] for e in Journal(out, "read-the-works").events()))
+    buf, as_json = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        _routine(study, "status")
+    with contextlib.redirect_stdout(as_json):
+        _routine(study, "status", json=True)
+    got = json.loads(as_json.getvalue())
+    check(f"0.59 run: status shows where the run stands as a table and as JSON, and what comes next ({buf.getvalue()[:120]})",
+          "| Step | Item | Stands | Read | Held | Refused |" in buf.getvalue() and "| read | foster2011 | accepted | full text | a fetch tool |" in buf.getvalue()
+          and "| divide |  | waits for every note (1 of 3 accepted) |" in buf.getvalue() and "which the routine waits for and never records" in buf.getvalue()
+          and "Next: 2 out (klemes1986, okafor2019)" in buf.getvalue() and got["items"]["foster2011"]["status"] == "accepted" and got["out"] == ["klemes1986", "okafor2019"]
+          and got["finished"] is False and got["next"].startswith("2 out"))
+    lines = j.log.read_text().splitlines()
+    j.log.write_text("\n".join([lines[0].replace('"run": 1', '"run": 7')] + lines[1:]) + "\n")
+    tampered = _routine(study, "status")
+    j.log.write_text("\n".join(lines) + "\n")
+    check("0.59 run: the journal is chained by hash as the manuscript log is, so a line changed by hand is refused wherever it is read; the "
+          f"routine wrote nothing into the study log but the library's own write, and the study's stage is what it was ({tampered[:100]})",
+          "routine's journal" in tampered and "does not check out at line 1" in tampered
+          and [e["kind"] for e in study.events()][len(log_before):] == ["library.written"] and _stage(study) == stage_before)
+
+
+def _selftest_059_note(tmp: Path, check) -> None:
+    """A reading note is held to its contract and to its evidence header: `read: full text` may be claimed only where the note names what
+    was held; a text held in your library is where the tool checks the quotations and the numbers; a note read through a fetch tool says so,
+    and its record says the quotations were not checked. A refused note may be sent again once; a second refusal marks the item failed."""
+    study, out = _routine_study(tmp)
+    _routine(study, "start")
+    _routine(study, "next")
+    e = Library.of_study(study.d).find("foster2011")
+    entries = Library.of_study(study.d).entries()
+    probs = lambda note, wid="foster2011": reading_note_problems(Library.of_study(study.d).find(wid), note, entries)[0]  # noqa: E731
+    no_held = probs(_note("foster2011", evidence={"read": "full text", "searched": [{"for": "x", "how": "y"}], "seen": ["section 2"]}))
+    not_there = probs(_note("foster2011", evidence={**_note("foster2011")["evidence"], "held": "your library"}))
+    no_address = probs(_note("foster2011", evidence={**_note("foster2011")["evidence"], "address": "the publisher's page"}))
+    check("0.59 evidence: `read: full text` may be claimed only where the note names what was held; a text said to be held in your library that "
+          f"your library does not keep is refused, and so is a page read through a fetch tool with no address ({no_held[:1]} | {not_there[:1]})",
+          any("`held` says what text was held" in q and "`read: full text` may be claimed only where the note names what was held" in q for q in no_held)
+          and any("your library keeps no text of foster2011" in q for q in not_there) and any("`address` is the address of the page" in q for q in no_address))
+    thin = probs({**_note("foster2011"), "second_half": "", "concludes": "It is about noise.", "numbers": [{"value": 0.27, "of": "a rate"}],
+                  "quotations": [{"text": "a", "at": "b"}] * 3, "use": {"may": "cite"}, "evidence": {"held": "a fetch tool", "address": "https://example.org/x", "read": "skimmed"}})
+    check(f"0.59 note: a note without the second half (or the word none), with a conclusion of a few words, a number without what it is a number "
+          f"of, three quotations, no line on how the paper may not use it, or a header without what was searched and seen is refused, each named ({len(thin)})",
+          any("`second_half`" in q for q in thin) and any("`concludes` says what the work concludes in your own words" in q for q in thin)
+          and any("number 1 (0.27) lacks or misnames series, adjusted, years, plus_minus, at" in q for q in thin) and any("holds 3, and a note holds two" in q for q in thin)
+          and any("use: `may_not`" in q for q in thin) and any("`searched` lists" in q for q in thin) and any("`seen` lists" in q for q in thin)
+          and any("`read` says how much" in q for q in thin) and probs(_note("foster2011")) == [])
+    wrong = _routine(study, "done", by="agent:writer", step="read", item="foster2011", file=_write_note(tmp, "n1", _note("foster2011", second_half="")))
+    not_writer = _routine(study, "done", by="agent:analyst", step="read", item="foster2011", file=_write_note(tmp, "n1", _note("foster2011")))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        right = _routine(study, "done", by="agent:writer", step="read", item="foster2011", file=_write_note(tmp, "n1", _note("foster2011")))
+    e = Library.of_study(study.d).find("foster2011")
+    j = Journal(out, "read-the-works")
+    kinds = [x["kind"] for x in j.events()]
+    check("0.59 note: a note that does not meet its contract is refused with the reason, and the refusal is in the journal; only the step's role "
+          f"returns an output; sent again and right, it is accepted and kept beside the draft ({wrong[:120]})" + (f" (said: {right[:200]})" if right else ""),
+          "does not meet its contract (reading-note)" in wrong and "`second_half`" in wrong and "it may be sent again once" in wrong
+          and "is the writer agent's" in not_writer and not right and kinds.count("output.refused") == 1 and kinds[-1] == "output.accepted"
+          and (out / "reading-notes" / "foster2011.yaml").is_file() and sha_file(out / "reading-notes" / "foster2011.yaml") == j.events()[-1]["data"]["sha256"])
+    reading = (e.get("readings") or [{}])[-1]
+    check("0.59 note: on acceptance the reading is on the work's entry in the study's library (how much, the address, what was held, the note by "
+          "its checksum), its quotation is kept as a passage unless the library holds it already, and the record says the quotation was not checked "
+          f"against a text because the work was read through a fetch tool ({buf.getvalue()[:140]})",
+          reading.get("read") == "full text" and reading.get("held") == "a fetch tool" and reading.get("at") == "https://example.org/fr2011"
+          and reading.get("note", {}).get("sha256") == sha_file(out / "reading-notes" / "foster2011.yaml") and reading.get("by") == "agent:writer"
+          and j.events()[-1]["data"]["record"]["quotations"][0]["checked"] == "not checked against a text: the work was read through a fetch tool"
+          and j.events()[-1]["data"]["record"]["quotations"][0]["passage"] == "already a passage of the library"
+          and "not checked against a text" in buf.getvalue() and read_of(e) == "full text" and held_of(e) == "a fetch tool")
+    held = dict(OKAFOR_NOTE, work="okafor2019")
+    misquoted = probs({**held, "quotations": [{"text": "The gain of the second sensor was 1.30 against the reference.", "at": "Introduction"}]}, "okafor2019")
+    misnumbered = probs({**held, "numbers": [dict(held["numbers"][0], value=1.3)]}, "okafor2019")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        ok = _routine(study, "done", by="agent:writer", step="read", item="okafor2019", file=_write_note(tmp, "n2", held))
+    o = Library.of_study(study.d).find("okafor2019")
+    rec = j.events()[-1]["data"].get("record") or {}
+    check("0.59 evidence: where your library holds the work's text the tool checks each quotation and each number against it (a word broken at "
+          f"a line end read whole) and refuses one that is not there; an accepted note's record says the quotation was found in the held text, and "
+          f"it is kept as a passage ({misquoted[:1]} | {misnumbered[:1]})" + (f" (said: {ok[:200]})" if ok else ""),
+          any("quotation 1 (Introduction) is not in the text of the work your library holds" in q for q in misquoted)
+          and any("number 1 (1.3) is not in the text of the work your library holds" in q for q in misnumbered) and not ok
+          and rec.get("held") == "your library" and rec["quotations"][0]["checked"] == "found in the text your library holds"
+          and rec["quotations"][0]["passage"] == "kept as a passage of the library" and len(o["passages"]) == 2 and o["passages"][1]["from"] == "a reading note"
+          and held_of(o) == "your library" and o["readings"][-1]["at"].startswith("your library (texts/"))
+    once = _routine(study, "done", by="agent:writer", step="read", item="klemes1986", file=_write_note(tmp, "n3", _note("klemes1986", use={"may": "cite it"})))
+    twice = _routine(study, "done", by="agent:writer", step="read", item="klemes1986", file=_write_note(tmp, "n3", _note("klemes1986", use={"may": "cite it"})))
+    third = _routine(study, "done", by="agent:writer", step="read", item="klemes1986", file=_write_note(tmp, "n3", _note("klemes1986")))
+    st = run_state(j, Manuscript(out))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        _routine(study, "next")
+    early = _routine(study, "done", by="agent:writer", step="divide", file=_write_note(tmp, "d", {}))
+    check("0.59 note: after a second refusal the item is marked failed, a third try is refused unread, and the run waits for the scientist: next "
+          f"hands out nothing, and the join is not taken ({twice[-150:]} | {buf.getvalue()[:100]})",
+          "it may be sent again once" in once and "is marked failed, and the run waits for the scientist" in twice
+          and "failed (it was refused twice) and waits for the scientist's word" in third and st["items"]["klemes1986"]["status"] == "failed"
+          and "Nothing may start now" in buf.getvalue() and "klemes1986 failed twice and waits for the scientist" in buf.getvalue()
+          and "waits for every note: 2 of 3 accepted" in early)
+
+
+def _selftest_059_join_and_person(tmp: Path, check) -> None:
+    """The join waits for every note and is held to the accepted notes; the scientist's word on a failed item and on the notes is recorded
+    by the writer in the manuscript log, never by the routine, which only waits for it."""
+    study, out = _routine_study(tmp)
+    _routine(study, "start")
+    _routine(study, "next")
+    j, m = Journal(out, "read-the-works"), Manuscript(out)
+    done = lambda **k: _routine(study, "done", by="agent:writer", **k)  # noqa: E731
+    readings = lambda **k: _refusal(manuscript_readings, study, A(by="agent:writer", **k))  # noqa: E731
+    done(step="read", item="foster2011", file=_write_note(tmp, "f", _note("foster2011")))
+    done(step="read", item="okafor2019", file=_write_note(tmp, "o", dict(OKAFOR_NOTE, work="okafor2019")))
+    bad = _write_note(tmp, "k", _note("klemes1986", second_half=""))
+    done(step="read", item="klemes1986", file=bad)
+    done(step="read", item="klemes1986", file=bad)
+    said = [readings(item="klemes1986", again=True), readings(item="foster2011", again=True, told_by="Ada Scientist", in_words="Read it once more, please."),
+            readings(item="klemes1986", again=True, without=True, told_by="Ada Scientist", in_words="Read it once more, please."),
+            _refusal(manuscript_readings, study, A(by="agent:coordinating", item="klemes1986", again=True, told_by="Ada Scientist", in_words="Read it once more, please."))]
+    journal_before = len(j.events())
+    again = readings(item="klemes1986", again=True, told_by="Ada Scientist", in_words="Read it once more, please.")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        _routine(study, "next", json=True)
+    handed = json.loads(buf.getvalue())
+    told = m.last("readings.told")
+    check("0.59 person: what happens to an item that failed twice is the scientist's word, recorded by the writer in the manuscript log as they "
+          "gave it (standing: told the agent); without their name and words, for an item that did not fail, or from another role it is refused; "
+          f"the routine's journal gains no line from it, and next then hands the item out again ({[s[:60] for s in said]})" + (f" (said: {again[:200]})" if again else ""),
+          "--told-by and --in-words" in said[0] and "foster2011 is not an item of run 1 of read-the-works that failed" in said[1] and "say which" in said[2]
+          and "is the writer's" in said[3] and not again and told and told["data"]["answer"] == "again" and told["data"]["standing"] == TOLD
+          and told["data"]["told_by"] == "Ada Scientist" and len(j.events()) == journal_before + 1 and [x["item"] for x in handed["hand_out"]] == ["klemes1986"]
+          and j.events()[-1]["kind"] == "item.handed-out" and j.events()[-1]["data"].get("on_the_word_recorded_as") == told["hash"])
+    klemes = _note("klemes1986", reference="Klemes, V. (1986). Operational testing of hydrological simulation models. Hydrological Sciences Journal, 31, 13 to 24.",
+                   concludes="A hydrological model should be judged on a period it was not fitted to, and the split-sample test holds part of the record out for that.",
+                   quotations=[{"text": "A model is judged on a period it was not fitted to.", "at": "abstract"},
+                               {"text": "Operational testing asks whether a model holds outside the period it was fitted to.", "at": "section 1"}],
+                   use={"may": "cite it for the split-sample test as a published idea", "may_not": "cite it for any result on temperature records"},
+                   evidence={"held": "a fetch tool", "address": "https://example.org/klemes", "read": "abstract",
+                             "searched": [{"for": "what the test holds out", "how": "asked the fetch tool what the abstract says is held out"}], "seen": ["the abstract"]})
+    early = done(step="divide", file=_write_note(tmp, "d", {}))
+    third = done(step="read", item="klemes1986", file=_write_note(tmp, "k", klemes))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        _routine(study, "next", json=True)
+    handed = json.loads(buf.getvalue())
+    brief = Path(handed["hand_out"][0]["brief"]).read_text() if handed["hand_out"] else ""
+    check("0.59 join: the join is not taken while a note is missing, and is handed out once every note is settled, with a brief that names the "
+          f"accepted notes and never the works ({early[:110]})" + (f" (said: {third[:200]})" if third else ""),
+          "waits for every note: 2 of 3 accepted" in early and not third and [(x["step"], x["item"]) for x in handed["hand_out"]] == [("divide", None)]
+          and all(str(out / "reading-notes" / f"{i}.yaml") in brief for i in ("foster2011", "klemes1986", "okafor2019"))
+          and "open no work again, search for none and fetch none" in brief and f"--step divide --file {out / 'routine-read-the-works' / 'divide.yaml'} --by agent:writer" in brief)
+    para = ("The works read here do not disagree about the method. @foster2011 show that the residuals of temperature records follow an ARMA(1,1) model, so "
+            "that an interval built on AR(1) is too narrow, and @okafor2019 report a gain of 1.03 once degraded readings are removed and 0.97 with every "
+            "reading kept, two values their intervals do not tell apart. What divides the published results is therefore whether readings were removed "
+            "before the gain was estimated, and no work read here tests a gain on a period it was not fitted to.")
+    good = {"divides": para, "this_design": "This design estimates the gain once, on a year withheld until the plan was fixed, so it can say how large the gain is "
+                                            "on unseen data and cannot say why the two published values differ.",
+            "rests_on": ["foster2011", "okafor2019"], "on_no_side": {"klemes1986": "it gives the idea of the test and no result"}}
+    probs = [done(step="divide", file=_write_note(tmp, "d", dict(good, on_no_side={}))),
+             _refusal(lambda: (_ for _ in ()).throw(Refused("; ".join(divides_problems(dict(good, divides=para.replace("0.97", "0.79")), accepted_notes(out, run_state(j, m))[0],
+                                                                                    Library.of_study(study.d).entries())[0])))),
+             _refusal(lambda: (_ for _ in ()).throw(Refused("; ".join(divides_problems(dict(good, rests_on=["foster2011", "nobody1999"]), accepted_notes(out, run_state(j, m))[0],
+                                                                                    Library.of_study(study.d).entries())[0]))))]
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        ok = done(step="divide", file=_write_note(tmp, "d", good))
+    digest = (out / "reading-notes.md").read_text() if (out / "reading-notes.md").is_file() else ""
+    check("0.59 join: a paragraph that leaves an accepted note unread, gives a number no note it rests on holds, or names a work with no accepted "
+          f"note is refused; a paragraph that holds is kept beside the draft, and the notes and the paragraph are written as one page for the scientist "
+          f"({[q[:70] for q in probs]})" + (f" (said: {ok[:200]})" if ok else ""),
+          "every accepted note is read: klemes1986 is neither in `rests_on` nor in `on_no_side`" in probs[0] and "gives 0.79, which neither a note it rests on nor a passage of those works holds" in probs[1]
+          and "names nobody1999, which has no accepted note" in probs[2] and "names okafor2019, which is not among the notes it rests on" in probs[2] and not ok
+          and yaml.safe_load((out / "how-the-results-divide.yaml").read_text())["rests_on"] == ["foster2011", "okafor2019"]
+          and "## How the published results divide, once each is read" in digest and "held: a text saved in your library" in digest
+          and "held: a page read through a fetch tool, which hands the page to another model" in digest and "found in the text your library holds" in digest
+          and "A preview supports a claim about the preview only" in digest)
+    stage_before = _stage(study)
+    new_passage = next(x for x in Library.of_study(study.d).find("klemes1986")["passages"] if x.get("from") == "a reading note")
+    unverified = passage_standing(Library.of_study(study.d).find("klemes1986"), new_passage, confirmed_passages(m))
+    by_routine = _routine(study, "done", by="agent:writer", step="confirm", file=str(out / "reading-notes.md"))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        _routine(study, "next")
+    waits = run_state(j, m)
+    said = [readings(confirm=True), readings(confirm=True, told_by="human:ada", in_words="Yes, they are right.")]
+    done(step="read", item="foster2011", file=_write_note(tmp, "f", _note("foster2011", leaves_open="Whether the noise model holds after 2010.")))
+    stale = readings(confirm=True, told_by="Ada Scientist", in_words="Yes, the notes and the paragraph are right.")
+    again = run_state(j, m)
+    _routine(study, "next")
+    done(step="divide", file=_write_note(tmp, "d", good))
+    ok = readings(confirm=True, told_by="Ada Scientist", in_words="Yes, the notes and the paragraph are right.")
+    st = run_state(j, m)
+    conf = m.last("readings.confirmed")
+    check("0.59 person: the last step is the scientist's word, which the routine waits for and never records: an output for it is refused, next "
+          "says who records it, and the journal gains nothing; a confirmation needs their name in words and what they said"
+          f" ({by_routine[:110]} | {buf.getvalue()[:90]})",
+          "is the scientist's word, and a routine records no word of a person" in by_routine and "manuscript readings" in by_routine
+          and "The run waits for the scientist's word on the notes and the paragraph" in buf.getvalue() and "The routine records no word of a person" in buf.getvalue()
+          and waits["person"]["status"] == "waiting" and not waits["finished"] and "--told-by and --in-words" in said[0] and "is no actor's id" in said[1])
+    check("0.59 person: a note accepted again after the join sends the join back to be done again, and their word is not taken until it is; then the "
+          "writer records their word in the manuscript log (standing: told the agent), the run is finished, the journal holds no word of a person, "
+          f"and the study's stage is what it was ({stale[:110]})" + (f" (said: {ok[:200]})" if ok else ""),
+          "the run is not yet at the scientist's word" in stale and again["singles"]["divide"].get("stale") and not ok and st["finished"]
+          and st["person"]["told"] == {"told_by": "Ada Scientist", "said": "Yes, the notes and the paragraph are right.", "standing": TOLD}
+          and conf["data"]["notes"] == st["accepted"] and set(conf["data"]["notes"]) == {"foster2011", "klemes1986", "okafor2019"}
+          and not any("told_by" in json.dumps(e) or "Ada" in json.dumps(e) for e in j.events())
+          and {e["kind"] for e in j.events()} == {"run.started", "item.handed-out", "output.refused", "output.accepted"} and _stage(study) == stage_before
+          and "already has Ada Scientist's word" in readings(confirm=True, told_by="Ada Scientist", in_words="Yes, the notes and the paragraph are right."))
+    check("0.59 person: a quotation a note brought into the library for a work whose text your library does not keep is unverified until the "
+          f"scientist's word on the notes, which covers the notes' quotations as their word on the roles covers the passages held then ({str(unverified)[:90]})",
+          unverified and "is unverified" in unverified and new_passage["sha256"] in conf["data"]["passages_confirmed"]["klemes1986"]
+          and passage_standing(Library.of_study(study.d).find("klemes1986"), new_passage, confirmed_passages(m)) is None)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        new = _routine(study, "start", works=["foster2011,okafor2019"])
+    got = readings_for_the_paper(out)
+    check("0.59 run: once the scientist's word ends a run a new one may start (run 2), and the paper reads the last run alone (the review): "
+          "until run 2's own join is accepted it has no readings to draft from" + (f" (said: {new[:200]})" if new else ""),
+          not new and "run 2 of the routine read-the-works started" in buf.getvalue() and run_state(j, m)["run"] == 2 and got is None)
+
+
+def _selftest_059_counts(tmp: Path, check) -> None:
+    """The Use of AI statement, the notes for the authors and the referee's task count the works by what each reading note says was held:
+    a text saved and searched by code, a page read through a fetch tool, or no reading note; without any note they read as before."""
+    study, out = _routine_study(tmp)
+    before = literature_read(Library.of_study(study.d).entries())
+    _routine(study, "start")
+    _routine(study, "next")
+    _routine(study, "done", by="agent:writer", step="read", item="foster2011", file=_write_note(tmp, "f", _note("foster2011")))
+    _routine(study, "done", by="agent:writer", step="read", item="okafor2019", file=_write_note(tmp, "o", dict(OKAFOR_NOTE, work="okafor2019")))
+    lit = literature_read(Library.of_study(study.d).entries())
+    words, lines = read_in_words(lit), read_lines(lit)
+    check(f"0.59 counts: with no reading note the count of works read is worded as before; with notes it counts by what was held ({words})",
+          "by_what_was_held" not in before and "reading note" not in read_in_words(before)
+          and lit["by_what_was_held"] == {"fetch": {"full text": 1}, "none": {"not said": 1}, "held": {"full text": 1}}
+          and words.startswith("1 from a saved copy of the text, which they searched with code (1 in full) and 1 through a web fetch tool, which hands each page "
+                               "to another model to read (1 in full), as the reading note of each says; the other 1 have no reading note"))
+    check(f"0.59 counts: the notes for the authors and the referee's task say for how many works a reading note names what was held, which were "
+          f"held as a text, which were read through a fetch tool, and which have no note ({lines[0][-200:] if lines else ''})",
+          lines and "A reading note says what text was held for 2 of them: 1 a text saved in your library, which the reader searched with code (okafor2019), and 1 "
+                    "a page read through a fetch tool, which hands the page to another model" in lines[0] and "1 have no reading note (klemes1986)." in lines[0])
+    _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True))
+    task, notes = (out / TASK_FILE).read_text(), (out / NOTES_FILE).read_text()
+    check("0.59 counts: the referee's task and the notes for the authors written with a draft carry that line, and the task keeps the reading "
+          "notes and the routine's briefs away from the referee",
+          "A reading note says what text was held for 2 of them" in task and "A reading note says what text was held for 2 of them" in notes
+          and "the folder reading-notes/, how-the-results-divide.yaml and a routine's briefs" in task)
+
+
+ROUND_059 = (_selftest_059_routine_form, _selftest_059_run, _selftest_059_note, _selftest_059_join_and_person, _selftest_059_counts)
+
+
+TWO_COLUMN_TEX = r"""\documentclass[twocolumn]{article}
+\begin{document}
+\noindent The gain of the second sensor was 1.03 against the reference, with degraded readings removed, and the gain stayed within one
+standard error of that value in every season we examined over the whole record. We repeat this sentence so that the column fills.
+\newpage
+\noindent In the right column we say something else entirely, about the instruments and their housing, so that a reader of the page by
+lines would mix the two columns together when the layout is kept as it is printed.
+\end{document}
+"""
+
+
+def _selftest_059_two_columns(tmp: Path, check) -> None:
+    """Found while the routine's commands were tried: a PDF your library keeps was read with its layout kept, so a page of two columns
+    was read line by line across both, and a quotation that runs over a line end in one column was not found in it. The text is now read
+    both ways, by layout and in reading order, and a quotation in either is in the work. Checked where pdflatex and pdftotext are installed."""
+    if not (shutil.which("pdflatex") and shutil.which("pdftotext")):
+        return  # compiled only where TeX and poppler are installed; the runners of checks.yml have none
+    os.environ["SCIENCE_FACTORY_HOME"] = str(tmp / "home")
+    work = tmp / "two"
+    work.mkdir()
+    (work / "okafor-2019.tex").write_text(TWO_COLUMN_TEX)
+    done = subprocess.run(["pdflatex", "-interaction=nonstopmode", "-halt-on-error", "okafor-2019.tex"], cwd=work, capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, timeout=300)
+    library_add(_lib(None, str(work / "okafor-2019.pdf"), doi="10.5555/gain-2019", title="The gain of a second sensor against a reference",
+                     authors="Okafor, Ana; Brandt, Lee", year=2019, no_lookup=True))
+    study = _fresh(tmp / "studies", "STUDY-T")
+    across = "The gain of the second sensor was 1.03 against the reference, with degraded readings removed"
+    said = _refusal(library_add, _lib(study, "10.5555/gain-2019", role="comparison", no_lookup=True, passage_at=["page 1"], passage=[across]))
+    other = _refusal(library_passage, A(study=str(study.d), by="agent:analyst", id="okafor2019", at="page 1",
+                                        text="The gain of the second sensor was 1.30 against the reference"))
+    check("0.59 two columns: a quotation that runs over a line end in one column of a two-column PDF your library keeps is found in it, and "
+          "one the work does not hold is still refused" + ("" if done.returncode == 0 else f" (pdflatex exit {done.returncode})") + (f" (said: {said[:160]})" if said else ""),
+          done.returncode == 0 and not said and "is not in the text of the work in your library" in other)
+
+
+ROUND_059 += (_selftest_059_two_columns,)
+
+
+KLEMES_NOTE = dict(_note("klemes1986"), reference="Klemes, V. (1986). Operational testing of hydrological simulation models. Hydrological Sciences Journal, 31, 13 to 24.",
+                   concludes="A hydrological model should be judged on a period it was not fitted to, and the split-sample test holds part of the record out for that.",
+                   quotations=[{"text": "A model is judged on a period it was not fitted to.", "at": "abstract"}],
+                   use={"may": "cite it for the split-sample test as a published idea", "may_not": "cite it for any result on temperature records"},
+                   evidence={"held": "a fetch tool", "address": "https://example.org/klemes", "read": "abstract",
+                             "searched": [{"for": "what the test holds out", "how": "asked the fetch tool what the abstract says is held out"}], "seen": ["the abstract"]})
+DIVIDES_GOOD = {
+    "divides": ("The works read here do not disagree about the method. @foster2011 show that the residuals of temperature records follow an ARMA(1,1) model, so "
+                "that an interval built on AR(1) is too narrow, and @okafor2019 report a gain of 1.03 once degraded readings are removed and 0.97 with every "
+                "reading kept, two values their intervals do not tell apart. What divides the published results is therefore whether readings were removed "
+                "before the gain was estimated, and no work read here tests a gain on a period it was not fitted to."),
+    "this_design": ("This design estimates the gain once, on a year withheld until the plan was fixed, so it can say how large the gain is on unseen data and "
+                    "cannot say why the two published values differ."),
+    "rests_on": ["foster2011", "okafor2019"], "on_no_side": {"klemes1986": "it gives the idea of the test and no result"}}
+INTRODUCTION = ("Published estimates of such a gain divide on whether degraded readings were removed before it was estimated. @okafor2019 report a gain of 1.03 with "
+                "those readings removed.\n\nThe present design estimates the gain once, on a year that was not read until the analysis was fixed. It can say how "
+                "large the gain is on those data, and it cannot say why the published values differ.")
+DISCUSSION = "The estimate lies below the gain that @okafor2019 report, and the interval is too wide to tell the two apart."
+READINGS_WORDS = dict(PAPER_WORDS_GOOD, introduction=INTRODUCTION, discussion=DISCUSSION)
+BESIDE_WORDS = dict(PAPER_WORDS_GOOD, methods=PAPER_WORDS_GOOD["methods"] + " The gain is set beside the one that @okafor2019 report.")
+
+
+def _read_all(tmp: Path, study: Study, out: Path, confirm: bool = True) -> None:
+    """A whole run of the routine: three notes accepted, the paragraph accepted, and (unless asked not to) the scientist's word."""
+    _routine(study, "start")
+    _routine(study, "next")
+    for wid, note in (("foster2011", _note("foster2011")), ("klemes1986", KLEMES_NOTE), ("okafor2019", dict(OKAFOR_NOTE, work="okafor2019"))):
+        _routine(study, "done", by="agent:writer", step="read", item=wid, file=_write_note(tmp, f"note-{wid}", note))
+    _routine(study, "next")
+    _routine(study, "done", by="agent:writer", step="divide", file=_write_note(tmp, "divides", DIVIDES_GOOD))
+    if confirm:
+        _refusal(manuscript_readings, study, A(by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, the notes and the paragraph are right."))
+
+
+def _section(md: str, name: str) -> str:
+    """The text of one numbered section of a draft, its heading left off."""
+    m = re.search(r"(?ms)^## \d+ " + re.escape(name) + r"\n(.*?)(?=^## )", md)
+    return m.group(1).strip() if m else ""
+
+
+def _selftest_059_drafted(tmp: Path, check) -> None:
+    """With the reading notes and the paragraph on how the results divide recorded, the writer drafts the Introduction and the Discussion:
+    each such paragraph has the origin drafted from readings, each section opens with one line saying it is a draft for the authors to
+    rewrite, and `paper-draft --check` flags it until the scientist edits it or says it stands. Without the readings the writer does not
+    draft them and says why; one setting turns it off, and the two sections are then left to the scientist as before."""
+    repo = tmp / "repo"
+    repo.mkdir()
+    study, out = _routine_study(repo, git_repo=True)
+    key = "outputs.paper_draft.draft_from_readings"
+    check("0.59 drafted: one setting of the writing, on unless a layer turns it off, says whether the writer drafts the Introduction and the Discussion "
+          "from the readings", settings_tool().KEYS.get(key, {}).get("default") is True and settings_tool().KEYS[key]["kind"] == "writing"
+          and output_settings_of(FACTORY)["paper_draft"].get("draft_from_readings") is True)
+    early = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w0", READINGS_WORDS)))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        plain = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w1", BESIDE_WORDS)))
+    md = (out / "draft.md").read_text() if (out / "draft.md").is_file() else ""
+    check("0.59 drafted: without accepted reading notes and the paragraph on how the results divide the writer does not draft the two sections and "
+          f"says why; the draft marks them for the scientist with their evidence in the notes, as before ({early[:150]})" + (f" (said: {plain[:200]})" if plain else ""),
+          "`introduction`" in early and "no reading notes" in early and "routine start read-the-works" in early and not plain
+          and _section(md, "Introduction") == f"*{your_part_placeholder('Introduction')}*" and "no reading notes" in buf.getvalue())
+    _git_commit(repo, "The Writer Agent")
+    _read_all(tmp, study, out, confirm=False)
+    SETTINGS_CLI[:] = [f"{key}=false"]
+    off = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w2", READINGS_WORDS)))
+    off_plain = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w3", BESIDE_WORDS)))
+    md_off = (out / "draft.md").read_text()
+    SETTINGS_CLI[:] = []
+    check("0.59 drafted: with the setting off the two sections are the scientist's as before: words for them are refused, and the draft marks each "
+          f"for you to write with the same line ({off[:120]})" + (f" (said: {off_plain[:200]})" if off_plain else ""),
+          "`introduction` is the scientist's to write" in off and key in off and not off_plain
+          and _section(md_off, "Introduction") == f"*{your_part_placeholder('Introduction')}*" and _section(md_off, "Discussion") == f"*{your_part_placeholder('Discussion')}*")
+    copied = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w4", dict(
+        READINGS_WORDS, introduction=INTRODUCTION + " The gain of the second sensor was 1.03 against the reference in the work of @okafor2019."))))
+    leaked = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w5", dict(
+        READINGS_WORDS, discussion=DISCUSSION + " The readings are in reading-notes.md, and the held-out data were unblinded once."))))
+    check(f"0.59 drafted: the copy check and the checks of a paper's words hold these sections as they hold any of the writer's ({copied[:110]} | {leaked[:110]})",
+          "introduction" in copied and "repeats" in copied and "of a passage" in copied and "discussion: \"reading-notes.md\" is a file name" in leaked
+          and "is the record's word, not a paper's" in leaked)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w6", READINGS_WORDS)))
+    md, tx = (out / "draft.md").read_text(), (out / "draft.tex").read_text()
+    facts = yaml.safe_load((out / FACTS_FILE).read_text())
+    prov = provenance_of(out, md, facts)
+    got = {p["text"][:40]: p for p in prov["paragraphs"]}
+    intro = _section(md, "Introduction").split("\n\n")
+    check("0.59 drafted: with the notes and the paragraph recorded the draft holds the writer's Introduction and Discussion, each under one plain line "
+          "that says it is a draft for the authors to rewrite, in draft.md and in the LaTeX the PDF is set from" + (f" (said: {said[:300]})" if said else ""),
+          not said and len(intro) == 3 and intro[0] == f"*{drafted_mark('Introduction')}*" and "drafted by the writer agent from its reading notes" in intro[0]
+          and intro[1].startswith("Published estimates of such a gain divide") and _section(md, "Discussion").split("\n\n")[0] == f"*{drafted_mark('Discussion')}*"
+          and tx.count("A draft for the authors to rewrite") == 2 and "For you to write: the Introduction" not in md
+          and "The Introduction and Discussion were drafted by the writer from its reading notes" in (out / TASK_FILE).read_text()
+          and "an argument or a list of works" in (out / TASK_FILE).read_text())
+    check("0.59 drafted: each such paragraph has the origin drafted from readings, never drafted from facts; the counts and the Use of AI statement "
+          f"say so, and the Results keep their origin ({prov['counts']})",
+          got[intro[1][:40]]["origin"] == DRAFTED_FROM_READINGS == "drafted from readings" and got[intro[2][:40]]["origin"] == DRAFTED_FROM_READINGS
+          and got["The estimate lies below the gain that Ok"]["origin"] == DRAFTED_FROM_READINGS and prov["counts"][DRAFTED_FROM_READINGS] == 3
+          and got[PAPER_WORDS_GOOD["results"][:40]]["origin"] == DRAFTED
+          and "drafted the Introduction and the Discussion from its reading notes" in md.split("## Use of AI")[1].split("##")[0]
+          and "3 paragraphs of them stand as drafted" in md.split("## Use of AI")[1].split("##")[0])
+    checked = check_paper_draft(study, out)
+    wrote = Manuscript(out).last("written")
+    check("0.59 drafted: `paper-draft --check` flags each section's paragraphs drafted from the readings, by their first words, and the draft says "
+          f"the same when it is written; the scientist's word on the notes, not yet given, is flagged too ({[f[:80] for f in checked.splitlines() if 'drafted from' in f]})",
+          "flag: the Introduction holds 2 paragraph(s) drafted from the readings that the authors have not edited (\"Published estimates of such a gain" in checked
+          and "flag: the Discussion holds 1 paragraph(s) drafted from the readings" in checked and "sf.py manuscript stands --section" in checked
+          and any("the Introduction holds 2 paragraph(s) drafted from the readings" in f for f in wrote["data"]["flags"])
+          and any("has not yet given their word on the reading notes" in f for f in wrote["data"]["flags"]) and "flag: the Introduction holds" in buf.getvalue())
+    _refusal(manuscript_check_citations, study, A(by="agent:writer", list=True))
+    to_check = yaml.safe_load((out / CITATIONS_FILE).read_text())
+    notes_md, fact_div = (out / NOTES_FILE).read_text(), (facts.get("literature") or {}).get("how_the_results_divide") or {}
+    check("0.59 drafted: the citation check lists the sentences of the drafted sections that credit a work as it lists any other; the fact sheet and "
+          "the notes for the authors carry how the published results divide and each note's line on how the paper may and may not use the work",
+          any(x.get("section") == "Introduction" and "okafor2019" in x.get("works", []) for x in to_check.get("sentences") or [])
+          and any(x.get("section") == "Discussion" for x in to_check.get("sentences") or [])
+          and fact_div.get("divides", "").startswith("The works read here do not disagree") and fact_div.get("rests_on") == ["foster2011", "okafor2019"]
+          and "## How the published results divide, once each work is read" in notes_md and "This design estimates the gain once" in notes_md
+          and "Foster and Rahmstorf (2011) show that the residuals" in notes_md and "@foster2011" not in notes_md
+          and "Foster and Rahmstorf (2011) show that the residuals" in (out / "reading-notes.md").read_text()
+          and "may not: give 1.03 without the 0.97 of all readings" in notes_md)
+    _git_commit(repo, "The Writer Agent")
+    said = [_refusal(manuscript_stands, study, A(by="agent:writer", section="Introduction")),
+            _refusal(manuscript_stands, study, A(by="agent:writer", section="Results", told_by="Ada Scientist", in_words="The Results stand as they are.")),
+            _refusal(manuscript_stands, study, A(by="agent:coordinating", section="Introduction", told_by="Ada Scientist", in_words="The Introduction stands as drafted."))]
+    ok = _refusal(manuscript_stands, study, A(by="agent:writer", section="Introduction", told_by="Ada Scientist", in_words="The Introduction stands as drafted."))
+    after_word = check_paper_draft(study, out)
+    stood = Manuscript(out).last("drafted.stands")
+    check("0.59 drafted: the scientist's word that a section stands is theirs, recorded by the writer as they said it (standing: told the agent); it "
+          f"ends that section's flag and no other's ({[x[:60] for x in said]})" + (f" (said: {ok[:200]})" if ok else ""),
+          "--told-by and --in-words" in said[0] and "Introduction or Discussion" in said[1] and "is the writer's" in said[2] and not ok
+          and stood["data"]["told_by"] == "Ada Scientist" and stood["data"]["standing"] == TOLD and len(stood["data"]["units"]) == 2
+          and "the Introduction holds" not in after_word and "flag: the Discussion holds 1 paragraph(s) drafted from the readings" in after_word)
+    md = (out / "draft.md").read_text()
+    mine = "The estimate lies below the gain that Okafor and Brandt (2019) report, though with an interval this wide the two cannot be told apart."
+    (out / "draft.md").write_text(md.replace("The estimate lies below the gain that Okafor and Brandt (2019) report, and the interval is too wide to tell the two apart.", mine))
+    _git_commit(repo, "Ada Scientist")
+    _refusal(manuscript_revise, study, A(by="agent:writer"))
+    edited = check_paper_draft(study, out)
+    got = {p["text"][:40]: p for p in provenance_of(out, (out / "draft.md").read_text(), facts)["paragraphs"]}
+    check("0.59 drafted: a paragraph the scientist edits becomes edited by you from a draft, as today, and is no longer flagged",
+          got[mine[:40]]["origin"] == EDITED and "the Discussion holds" not in edited and "the Introduction holds" not in edited)
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w7", READINGS_WORDS)))
+    md = (out / "draft.md").read_text()
+    check("0.59 drafted: the next draft leaves the line off a section whose drafted paragraphs all stand on the scientist's word, keeps the scientist's "
+          "edit word for word, and keeps the line where a drafted paragraph is still the writer's" + (f" (said: {said[:300]})" if said else ""),
+          not said and f"*{drafted_mark('Introduction')}*" not in md and _section(md, "Introduction").startswith("Published estimates of such a gain divide")
+          and mine in md and "The estimate lies below the gain that Okafor and Brandt (2019) report, and the interval" not in md)
+
+
+ROUND_059 += (_selftest_059_drafted,)
+
+
+def _selftest_059_texts(tmp: Path, check) -> None:
+    """The texts of 0.59.0: read-the-works serves one work in a context of its own and the whole list in turn, with the evidence header;
+    three skills say what a preview and a search support; the coordinating agent supplies a routine's hands and the writer is the reader;
+    draft-from-facts drafts the two sections only from the readings; the setting is in the study's settings file and its page."""
+    text = lambda *parts: " ".join(FACTORY.joinpath(*parts).read_text().split())  # noqa: E731
+    rtw, ref, rev = (text("agents", "writer", "skills", "read-the-works", "SKILL.md"), text("agents", "review", "skills", "referee-a-paper-draft", "SKILL.md"),
+                     text("agents", "review", "skills", "review-work", "SKILL.md"))
+    sentence = "A preview supports a claim about the preview only, and a search supports only what it searched for"
+    method, tools = rtw.split("## With the factory's tools")[0], rtw.split("## With the factory's tools")[-1]
+    check("0.59 texts: read-the-works, the referee's skill and review-work each say that a preview supports a claim about the preview only and a "
+          "search only what it searched for", all(sentence in t for t in (rtw, ref, rev)))
+    check("0.59 texts: read-the-works serves one work in a context of its own and the whole list in turn; its method (the note, the evidence header "
+          "of held, searched and seen, how the results divide from the notes alone) names no command of the factory, which are in its last section",
+          "One work in a context of its own" in method and "The whole list in turn" in method and "**held**" in method and "**searched**" in method
+          and "**seen**" in method and "written from the notes and the passages already kept of each work" in method and "sf.py" not in method and "uv run" not in method
+          and "sf.py routine done read-the-works" in tools and "sf.py routine start read-the-works" in tools and "sf.py manuscript readings" in tools
+          and "does not lower how much the work counts as read" in tools
+          and "`read` is how much of the work's text was before you or the fetch tool" in method)  # the review's M4
+    coord, writer, dff = text("agents", "coordinating", "agent.md"), text("agents", "writer", "agent.md"), text("agents", "writer", "skills", "draft-from-facts", "SKILL.md")
+    check("0.59 texts: the coordinating agent asks the tool what is next and starts one writer for each item it hands out, never more, and records no "
+          "word of a person; the writer is that reader, ends with the brief's command and records the scientist's word",
+          "sf.py routine next read-the-works" in coord and "start one writer for each item it hands out" in coord and "Never start more than it hands out" in coord
+          and "a routine records no word of a person" in coord and "A routine never says what stage a study is in" in coord
+          and "you are that reader" in writer and "End with the command the brief gives" in writer and "sf.py manuscript readings" in writer
+          and "\"tools/sf.py routine\"" in FACTORY.joinpath("agents", "coordinating", "agent.md").read_text()
+          and "\"tools/sf.py routine\"" in FACTORY.joinpath("agents", "writer", "agent.md").read_text())
+    check("0.59 texts: draft-from-facts drafts the Introduction and the Discussion only from the readings, as a draft for the authors, says what "
+          "each is built from, and records the scientist's word that a section stands; the setting is in the study's settings file and on its page",
+          "an argument built on how the published results divide" in dff and "ending on what this design can and cannot test" in dff
+          and "the limits the record holds" in dff and "sf.py manuscript stands" in dff and "drafted from readings" in dff
+          and "draft_from_readings: true" in (FACTORY / "settings.yaml").read_text()
+          and "`outputs.paper_draft.draft_from_readings`" in (REPO / "docs" / "SETTINGS.md").read_text())
+
+
+ROUND_059 += (_selftest_059_texts,)
+
+
+def _selftest_059_yours_first(tmp: Path, check) -> None:
+    """Where the scientist has written the Introduction, it stands: the writer's draft of that section from the readings is not applied, and
+    the draft names it and says which sections it did draft. On the scientist's word (--rewrite-yours, each paragraph of theirs by its first
+    words) their paragraphs give way to the writer's whole draft of the section, every paragraph of it in order, under the line that marks it."""
+    repo = tmp / "repo"
+    repo.mkdir()
+    study, out = _routine_study(repo, git_repo=True)
+    _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "y1", BESIDE_WORDS)))
+    _git_commit(repo, "The Writer Agent")
+    own = ["Whether a toy method beats its reference is a question every new method meets, and few answer it on data withheld in advance.",
+           "We ask it of one method, on one year of synthetic data, and say what that year can show."]
+    md = (out / "draft.md").read_text()
+    (out / "draft.md").write_text(re.sub(r"\*\[For you to write: the Introduction.*?(?=\n## 2 Data)", "\n\n".join(own) + "\n", md, flags=re.S))
+    _git_commit(repo, "Ada Scientist")
+    _read_all(tmp, study, out)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "y2", READINGS_WORDS)))
+    md = (out / "draft.md").read_text()
+    check("0.59 yours first: the scientist's own Introduction stands word for word; the writer's draft of it is not applied and is named, and the "
+          "draft says only the Discussion was drafted from the readings" + (f" (said: {said[:200]})" if said else ""),
+          not said and _section(md, "Introduction") == "\n\n".join(own) and "not applied: Introduction" in buf.getvalue()
+          and "The Discussion is drafted from the readings" in buf.getvalue()
+          and yaml.safe_load((out / FACTS_FILE).read_text())["from_readings"]["drafted"] == ["Discussion"])
+    _git_commit(repo, "The Writer Agent")
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "y3", READINGS_WORDS),
+                                              rewrite_yours=[" ".join(x.split()[:9]) for x in own], told_by="Ada Scientist",
+                                              in_words="Yes, replace my Introduction with your draft from the readings."))
+    intro = _section((out / "draft.md").read_text(), "Introduction").split("\n\n")
+    check("0.59 yours first: on the scientist's word their two paragraphs give way to the writer's whole drafted Introduction, its line and both "
+          f"paragraphs in order, none of theirs left ({[x[:30] for x in intro]})" + (f" (said: {said[:200]})" if said else ""),
+          not said and intro == [f"*{drafted_mark('Introduction')}*"] + [norm(cite_md(x, {c['key']: c for c in yaml.safe_load((out / FACTS_FILE).read_text())['citations']}))
+                                                                          for x in INTRODUCTION.split("\n\n")]
+          and not any(o[:30] in "\n".join(intro) for o in own))
+
+
+ROUND_059 += (_selftest_059_yours_first,)
+
+
+def _selftest_059_trial_release(tmp: Path, check) -> None:
+    """The trial's fault A: the stand-in's Introduction, edited once and then released on their word for the writer's draft from the readings,
+    whose sentences are near the stand-in's. Every paragraph the writer put in its place is drafted from readings, by the writer, not the
+    scientist's; the flag of unedited drafted paragraphs names each of them; the Use of AI statement does not say the authors wrote it; and
+    the flag of the release names the writer's paragraph that landed, not the placeholder put back on the way."""
+    repo = tmp / "repo"
+    repo.mkdir()
+    study, out = _routine_study(repo, git_repo=True)
+    _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "r1", BESIDE_WORDS)))
+    _git_commit(repo, "The Writer Agent")
+    first = ["Published estimates of this gain divide on whether degraded readings were taken out before the gain was estimated. Okafor and Brandt "
+             "(2019) report a gain of 1.03 once those readings are removed.",
+             "This design estimates the gain once, on one year not read until the analysis was fixed, and it can say how large the gain is there."]
+    own = ["Published estimates of this gain divide on whether degraded readings were removed before it was estimated. Okafor and Brandt (2019) "
+           "report a gain of 1.03 with the degraded readings removed.",  # near the writer's sentences, none word for word (the review's L5)
+           "This design estimates the gain once, on a year that was not read until the analysis was fixed. It can say how large the gain is on "
+           "these data, and it cannot say why the published values differ."]
+    md = (out / "draft.md").read_text()
+    (out / "draft.md").write_text(re.sub(r"\*\[For you to write: the Introduction.*?(?=\n## 2 Data)", "\n\n".join(first) + "\n", md, flags=re.S))
+    _git_commit(repo, "Ada Scientist")
+    md = (out / "draft.md").read_text()
+    for a, b in zip(first, own):
+        md = md.replace(a, b)
+    (out / "draft.md").write_text(md)
+    _git_commit(repo, "Ada Scientist")
+    _read_all(tmp, study, out)
+    _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "r2", READINGS_WORDS)))
+    _git_commit(repo, "The Writer Agent")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "r3", READINGS_WORDS),
+                                                  rewrite_yours=[" ".join(x.split()[:9]) for x in own], told_by="Ada Scientist",
+                                                  in_words="Yes, replace my Introduction with your draft from the readings."))
+        _refusal(manuscript_revise, study, A(by="agent:writer"))
+    md, facts = (out / "draft.md").read_text(), yaml.safe_load((out / FACTS_FILE).read_text())
+    intro = [p for p in provenance_of(out, md, facts)["paragraphs"] if p["section"] == "Introduction"]
+    stmt = md.split("## Use of AI")[1].split("##")[0]
+    check("0.59 trial, fault A: after the release every paragraph the writer put in the Introduction is drafted from readings, by the writer, and none "
+          f"is the scientist's; the revise counts none as theirs, and the Use of AI statement does not say they wrote it ({[(p['origin'], p.get('author') or p.get('by')) for p in intro]})"
+          + (f" (said: {said[:200]})" if said else ""),
+          not said and len(intro) == 2 and all(p["origin"] == DRAFTED_FROM_READINGS and p.get("by") == "agent:writer" and not p.get("author") for p in intro)
+          and "0 paragraph(s) are yours" in buf.getvalue() and "wrote the Introduction" not in stmt and "edited parts of the Introduction" not in stmt)
+    flags = Manuscript(out).last("written")["data"]["flags"]
+    check(f"0.59 trial, fault A: the flags name both drafted paragraphs as not yet edited, and each release names the writer's paragraph that landed, "
+          f"not the placeholder ({[f[:110] for f in flags if 'gave way' in f]})",
+          any("the Introduction holds 2 paragraph(s) drafted from the readings" in f for f in flags)
+          and all("gave way to the writer's \"Published estimates of such a gain" in f for f in flags if "gave way" in f)
+          and sum(1 for f in flags if "gave way" in f) == 1 and not any("For you to write" in f for f in flags if "gave way" in f)
+          and any("your 2 paragraphs (" in f and "and 1 more of the writer's paragraphs with it" in f for f in flags if "gave way" in f))  # the review's L4
+
+
+def _selftest_059_trial_counts(tmp: Path, check) -> None:
+    """The trial's fault B: a work found and declared as read in full, whose accepted reading note says it was read as an excerpt, is counted by
+    its note, and the statement says "as the reading note of each says" only of works that have one."""
+    study, out = _routine_study(tmp)
+    _routine(study, "start")
+    _routine(study, "next")
+    lib = Library.of_study(study.d)
+    entries = lib.entries()
+    e = next(x for x in entries if x["id"] == "foster2011")
+    e["found"] = {"read": "full text", "at": "https://example.org/fr2011"}
+    lib.save(entries, "agent:writer", "selftest-model", "foster2011 declared as read in full when it was found")
+    _routine(study, "done", by="agent:writer", step="read", item="foster2011",
+             file=_write_note(tmp, "fx", _note("foster2011", evidence={**_note("foster2011")["evidence"], "read": "excerpt"})))
+    lit = literature_read(Library.of_study(study.d).entries())
+    words = read_in_words(lit)
+    check(f"0.59 trial, fault B: a work with an accepted reading note is counted by its note, not by the most its entry declares ({words})",
+          lit["by_what_was_held"]["fetch"] == {"excerpt": 1} and lit["read"].get("excerpt") == 1 and "foster2011" in lit["excerpt_only"]
+          and "1 through a web fetch tool, which hands each page to another model to read (1 as a short excerpt only), as the reading note of each says" in words
+          and "the other 2 have no reading note (1 in full and 1 with no note of how much), as declared when each work was added" in words
+          and read_of(Library.of_study(study.d).find("foster2011")) == "excerpt")
+
+
+ROUND_059 += (_selftest_059_trial_release, _selftest_059_trial_counts)
+
+
+def _selftest_059_trial_references(tmp: Path, check) -> None:
+    """The trial's fault F: once the text no longer cites a work of the study's library, the References, the .bib and the LaTeX's \\nocite list
+    leave it out, the notes for the authors name it, and the counts of works read count only the works cited; `paper-draft --check` flags a
+    reference the text no longer cites."""
+    study, out = _writer_study(tmp, git_repo=True)
+    words = dict(PAPER_WORDS_GOOD, methods="We estimated the gain with a 95 percent interval. The interval was widened for autocorrelation as @foster2011 proposed.")
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "c1", words)))
+    md, bib, tx = (out / "draft.md").read_text(), (out / "references.bib").read_text(), (out / "draft.tex").read_text()
+    refs = md.split("## References")[1].split("##")[0]
+    facts = yaml.safe_load((out / FACTS_FILE).read_text())
+    check("0.59 trial, fault F: a work of the library the text does not cite is in neither the References, the .bib nor the \\nocite list, the notes "
+          "for the authors name it, and the counts of works read are of the works cited" + (f" (said: {said[:200]})" if said else ""),
+          not said and "Foster" in refs and "Klemes" not in refs and "klemes1986" not in bib and "foster2011" in bib and "\\nocite{foster2011}" in tx
+          and "Klemes (1986) (klemes1986)" in (out / NOTES_FILE).read_text() and facts["literature"]["works"] == 1 and facts["literature"]["not_cited"] == ["klemes1986"])
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "c2", PAPER_WORDS_GOOD)))
+    _git_commit(tmp, "The Writer Agent")
+    md = (out / "draft.md").read_text()
+    (out / "draft.md").write_text(md.replace("We estimated the gain with a 95 percent interval, in the spirit of the split-sample test of (Klemes, 1986).",
+                                             "We estimated the gain with a 95 percent interval."))
+    _git_commit(tmp, "Ada Scientist")
+    try:
+        checked = check_paper_draft(study, out)
+    except Refused as r:  # its citing sentences are not checked here; the flags follow the refusal's reasons
+        checked = str(r)
+    check(f"0.59 trial, fault F: with the work cited the References list it, and once the scientist's edit takes its last citation out, the check flags "
+          f"the reference ({[f[:90] for f in checked.splitlines() if 'no longer cites' in f]})" + (f" (said: {said[:200]})" if said else ""),
+          not said and "Klemes" in md.split("## References")[1] and "flag: the References list klemes1986, which the text no longer cites" in checked
+          and "flag: the References list foster2011" not in checked)
+
+
+ROUND_059 += (_selftest_059_trial_references,)
+
+
+def _selftest_059_trial_citations(tmp: Path, check) -> None:
+    """The trial's faults D and C: a sentence the word test reads as turning around what its work concludes is a flag the writer answers in
+    words, never a refusal; and a number in brackets of its own, (2022), is a number the passage gives, while the 3 of 0.27(3) is still none."""
+    study, out = _writer_study(tmp, place=False)
+    roles = copy_of(ROLES_GOOD)
+    roles["works"]["foster2011"]["concludes"] = {"says": "Over 1979 to 2010 the records warmed steadily, with no change of rate.", "passage": "section 2",
+                                                 "direction": "no-change"}
+    library_passage(A(study=str(study.d), by="agent:analyst", id="foster2011", at="abstract", text="The residuals of these records fit ARMA(1,1) noise."))
+    roles["works"]["foster2011"]["concludes"] = [roles["works"]["foster2011"]["concludes"],
+                                                 {"says": "The residuals fit ARMA(1,1) noise.", "passage": "abstract", "direction": "none"}]
+    (tmp / "roles-d.yaml").write_text(yaml.safe_dump(roles))
+    manuscript_place(study, A(by="agent:writer", file=str(tmp / "roles-d.yaml")))
+    manuscript_place(study, A(by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, those roles and readings are right."))
+    words = dict(PAPER_WORDS_GOOD, methods=("We estimated the gain with its interval, in the spirit of the split-sample test of [@klemes1986]. The interval "
+                                            "was widened for autocorrelation as @foster2011 proposed. Had the rate risen, @foster2011 would have found "
+                                            "faster warming in their residuals."))
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "d1", words)))
+    _refusal(manuscript_check_citations, study, A(by="agent:writer", list=True))
+    rows = yaml.safe_load((out / CITATIONS_FILE).read_text())["sentences"]
+    for r in rows:
+        r["relies_on"] = {i: {"foster2011": ["section 3"], "klemes1986": ["p. 13"]}[i] for i in r["works"]}
+        r.update(supports="yes", why="a conditional: the work found no change, and the sentence says what a rise would have shown")
+    (tmp / "checks-d.yaml").write_text(yaml.safe_dump({"sentences": rows}))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        got = _refusal(manuscript_check_citations, study, A(by="agent:writer", file=str(tmp / "checks-d.yaml")))
+    ev = Manuscript(out).last("citations.checked")
+    check("0.59 trial, fault D: a sentence the word test reads as turning around what its work concludes (a conditional) is accepted with a flag that "
+          f"quotes the writer's words for it as the answer ({buf.getvalue()[-200:]})" + (f" (said: {said[:120]} | {got[:200]})" if said or got else ""),
+          not said and not got and ev is not None and any("may read as turning around what the work concludes" in f and "a conditional: the work found" in f
+                                                          for f in ev["data"]["flags"]) and "flag: \"Had the rate risen" in buf.getvalue())
+    passage = "Removing the imprint of the sea surface pattern, the La Nina influenced years (2022) is consistent with the long-term trend."
+    check("0.59 trial, fault C: a number in brackets of its own is a number the passage gives, and a digit in brackets after a number (the 3 of "
+          "0.27(3)) or a date like 2013/APR is still none of its own",
+          number_in_passage(2022, passage) and number_in_passage("2022", "(2022)") and not number_in_passage(3, "NASA 0.27(3) 0.36(3) 2013/APR 2028")
+          and number_in_passage(0.36, "NASA 0.27(3) 0.36(3) 2013/APR 2028") and not number_in_passage(2013, "NASA 0.27(3) 0.36(3) 2013/APR 2028"))
+
+
+ROUND_059 += (_selftest_059_trial_citations,)
+
+
+def _selftest_059_trial_join(tmp: Path, check) -> None:
+    """The trial's fault G: the join reads the accepted notes and the passages the study's library holds of each work, never the works; a number
+    or a quotation of its paragraph or of a credit it says should change stands when a passage holds it and no note does, and is refused when
+    neither holds it; its brief says so."""
+    study, out = _routine_study(tmp)
+    _routine(study, "start")
+    _routine(study, "next")
+    for wid, note in (("foster2011", _note("foster2011")), ("klemes1986", KLEMES_NOTE), ("okafor2019", dict(OKAFOR_NOTE, work="okafor2019"))):
+        _routine(study, "done", by="agent:writer", step="read", item=wid, file=_write_note(tmp, f"n-{wid}", note))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        _routine(study, "next", json=True)
+    brief = Path(json.loads(buf.getvalue())["hand_out"][0]["brief"]).read_text()
+    st = run_state(Journal(out, "read-the-works"), Manuscript(out))
+    notes, entries = accepted_notes(out, st)[0], Library.of_study(study.d).entries()
+    in_passage = dict(DIVIDES_GOOD, credits_to_change=["@klemes1986 is credited for holding out a part of the record; its passage says \"holds out 30 percent of the record\"."])
+    in_neither = dict(DIVIDES_GOOD, credits_to_change=["@klemes1986 is credited for holding out \"half of the record\", which is 0.50 of it."])
+    ok, bad = divides_problems(in_passage, notes, entries)[0], divides_problems(in_neither, notes, entries)[0]
+    check("0.59 trial, fault G: a credit to change that quotes a passage the study's library holds (and no note) stands; one that quotes or gives "
+          f"what neither a note nor a passage holds is refused; the join's brief says to read the notes and the library's passages, never the works ({bad[:2]})",
+          not ok and any("quotes \"half of the record\", which neither the note nor a passage of klemes1986 holds" in q for q in bad)
+          and any("gives 0.50, which neither the note nor a passage of klemes1986 holds" in q for q in bad)
+          and "the passages the study's library holds of each work" in brief and "sf.py library show <id>" in brief and "open no work again" in brief)
+
+
+ROUND_059 += (_selftest_059_trial_join,)
+
+
+
+def _selftest_059_trial_referee(tmp: Path, check) -> None:
+    """The trial's fault H: a row of the referee's table of works that names several works counts each of them, not once; a second report says
+    it is the second and where its response goes."""
+    study, out = _writer_study(tmp, place=False)
+    _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "h", PAPER_WORDS_GOOD)))
+    report = ("# Referee's report\n\nMinor revision.\n\n| Work | Mark | How |\n|---|---|---|\n"
+              "| Foster and Rahmstorf (2011); Klemes (1986) | not checked | budget |\n| Ruiz (2020); Okoye (2024); Smith (2019) | not checked | budget |\n"
+              "| Klemes (1986) | confirmed | fetch |\n\n```flags\nnone\n```\n")
+    (tmp / "report-h.md").write_text(report)
+    said = _refusal(cmd_referee, study, A(by="agent:review", file=str(tmp / "report-h.md")))
+    first = (Manuscript(out).last("refereed") or {}).get("data", {}).get("works") or {}
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        again = _refusal(cmd_referee, study, A(by="agent:review", file=str(tmp / "report-h.md")))
+    check(f"0.59 trial, fault H: a row naming two works of the library counts two, a row naming three works by semicolons counts three; a second "
+          f"report says it is the second and where its response goes ({first}; {buf.getvalue()[:160]})" + (f" (said: {said[:160]} {again[:160]})" if said or again else ""),
+          not said and not again and first.get("not checked") == 5 and first.get("confirmed") == 1
+          and "It is report 2 on this paper, beside referee-report.md; the response to it is response-to-referee-2.md" in buf.getvalue())
+
+
+ROUND_059 += (_selftest_059_trial_referee,)
+
+
+def _selftest_059_review(tmp: Path, check) -> None:
+    """The review of 0.59.0: H1, a Use of AI paragraph of the scientist's own written before the drafted sections is flagged with the sentence the
+    tool's statement would add, at the draft, the citation check and --check; M1, a section none of whose drafted paragraphs is left unedited
+    and unsaid loses its mark, an edited one included; M2, a paragraph said to stand is the scientist's in the merge, kept when the writer's
+    words leave it out."""
+    repo = tmp / "repo"
+    repo.mkdir()
+    study, out = _routine_study(repo, git_repo=True)
+    _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v1", BESIDE_WORDS)))
+    _git_commit(repo, "The Writer Agent")
+    md = (out / "draft.md").read_text()
+    own_ai = "We wrote the Introduction and the Discussion ourselves; an AI agent drafted the other sections, which we checked."
+    old_ai = md.split("## Use of AI\n\n")[1].split("\n\n")[0]
+    (out / "draft.md").write_text(md.replace(old_ai, own_ai))
+    _git_commit(repo, "Ada Scientist")
+    _read_all(tmp, study, out)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v2", READINGS_WORDS)))
+    md = (out / "draft.md").read_text()
+    try:
+        checked = check_paper_draft(study, out)
+    except Refused as r:
+        checked = str(r)
+    cflag = renew_ai_statement(study, out, Manuscript(out), "agent:writer", "selftest-model")[1] or ""  # what the citation check prints after its check
+    add = "the tool's own statement would add \"The writer agent drafted the Introduction and the Discussion from its reading notes"
+    check("0.59 review H1: the scientist's own Use of AI paragraph stands, and the draft, the citation check and --check each flag it with the sentence "
+          f"the tool's statement would add on the sections drafted from the readings" + (f" (said: {said[:160]})" if said else ""),
+          not said and own_ai in md and add in buf.getvalue() and add in checked and add in cflag)
+    _git_commit(repo, "The Writer Agent")
+    md = (out / "draft.md").read_text()
+    first = _section(md, "Introduction").split("\n\n")[1]
+    (out / "draft.md").write_text(md.replace(first, first.replace("Published estimates of such a gain divide", "Published estimates of this gain divide")))
+    _git_commit(repo, "Ada Scientist")
+    stood = _refusal(manuscript_stands, study, A(by="agent:writer", section="Introduction", told_by="Ada Scientist", in_words="The rest of the Introduction stands."))
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v3", READINGS_WORDS)))
+    md = (out / "draft.md").read_text()
+    check("0.59 review M1: a section with one drafted paragraph edited and the other said to stand loses its mark at the next draft, and a section "
+          "still holding a drafted paragraph keeps it" + (f" (said: {stood[:100]} {said[:160]})" if stood or said else ""),
+          not stood and not said and f"*{drafted_mark('Introduction')}*" not in md and f"*{drafted_mark('Discussion')}*" in md
+          and "Published estimates of this gain divide" in md)
+    _git_commit(repo, "The Writer Agent")
+    _refusal(manuscript_stands, study, A(by="agent:writer", section="Discussion", told_by="Ada Scientist", in_words="The Discussion stands as drafted."))
+    kept_intro = _section(md, "Introduction")
+    disc = _section(md, "Discussion")
+    SETTINGS_CLI[:] = ["outputs.paper_draft.draft_from_readings=false"]
+    try:
+        said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v4", BESIDE_WORDS)))
+    finally:
+        SETTINGS_CLI[:] = []
+    md = (out / "draft.md").read_text()
+    check("0.59 review M2: paragraphs drafted from the readings and said to stand are the scientist's in the merge: with the setting off and the "
+          "writer's words without the two sections, they stay where they were" + (f" (said: {said[:200]})" if said else ""),
+          not said and "The present design estimates the gain once" in _section(md, "Introduction") and "Published estimates of this gain divide" in md
+          and "The estimate lies below the gain that Okafor and Brandt (2019) report" in _section(md, "Discussion")
+          and "For you to write: the Introduction" not in md and kept_intro and disc)
+
+
+def _selftest_059_review_l5(tmp: Path, check) -> None:
+    """The review of 0.59.0, L5: a sentence of a released paragraph that the writer copies word for word into its own stays the scientist's;
+    only the likeness rule is dropped for a released paragraph."""
+    repo = tmp / "repo"
+    repo.mkdir()
+    study, out = _routine_study(repo, git_repo=True)
+    _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "l1", BESIDE_WORDS)))
+    _git_commit(repo, "The Writer Agent")
+    theirs = "Published estimates of such a gain divide on whether degraded readings were removed before it was estimated."
+    own = [theirs + " We ask which way our year falls.", "This design says how large the gain is on one unseen year, and no more than that."]
+    md = (out / "draft.md").read_text()
+    (out / "draft.md").write_text(re.sub(r"\*\[For you to write: the Introduction.*?(?=\n## 2 Data)", "\n\n".join(own) + "\n", md, flags=re.S))
+    _git_commit(repo, "Ada Scientist")
+    _read_all(tmp, study, out)
+    _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "l2", READINGS_WORDS)))
+    _git_commit(repo, "The Writer Agent")
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "l3", READINGS_WORDS),
+                                              rewrite_yours=[" ".join(x.split()[:9]) for x in own], told_by="Ada Scientist",
+                                              in_words="Yes, replace my Introduction with your draft from the readings."))
+    facts = yaml.safe_load((out / FACTS_FILE).read_text())
+    got = {p["text"][:40]: p for p in provenance_of(out, (out / "draft.md").read_text(), facts)["paragraphs"] if p["section"] == "Introduction"}
+    p1, p2 = got.get("Published estimates of such a gain divid") or {}, got.get("The present design estimates the gain on") or {}
+    check(f"0.59 review L5: the writer's paragraph that holds a sentence of the released paragraph word for word keeps that sentence as the scientist's "
+          f"({p1.get('origin')}, {p1.get('your_sentences')}), and one only like theirs is the writer's ({p2.get('origin')})" + (f" (said: {said[:200]})" if said else ""),
+          not said and p1.get("your_sentences") == [theirs] and p1.get("author") == "Ada Scientist" and p2.get("origin") == DRAFTED_FROM_READINGS)
+
+
+ROUND_059 += (_selftest_059_review, _selftest_059_review_l5)
+
+
+def _selftest_059_review_group2(tmp: Path, check) -> None:
+    """The review's group 2. M3: a reader writes its note to a working path in the routine's folder and the tool keeps the accepted one, so a
+    note sent again and refused never overwrites it. M5: an honest note longer than its form asks, or read at two addresses, is accepted
+    with a line saying so. L1: --resume names what a restart ended, and a brief says when its note was refused once. L2: a restart between
+    the library's write and the journal's adds no second reading. The paper reads the last run of read-the-works alone."""
+    study, out = _routine_study(tmp)
+    _routine(study, "start")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        _routine(study, "next", json=True)
+    handed = {x["item"]: Path(x["brief"]).read_text() for x in json.loads(buf.getvalue())["hand_out"]}
+    done = lambda f, item, **k: _routine(study, "done", by="agent:writer", step="read", item=item, file=str(f), **k)  # noqa: E731
+    work, kept = out / "routine-read-the-works" / "foster2011.note.yaml", out / "reading-notes" / "foster2011.yaml"
+    work.parent.mkdir(parents=True, exist_ok=True)
+    work.write_text(yaml.safe_dump(_note("foster2011"), sort_keys=False))
+    ok = done(work, "foster2011")
+    accepted = kept.read_text() if kept.is_file() else ""
+    work.write_text(yaml.safe_dump(_note("foster2011", second_half=""), sort_keys=False))
+    broken = done(work, "foster2011")
+    j, m = Journal(out, "read-the-works"), Manuscript(out)
+    st = run_state(j, m)
+    in_place = done(kept, "foster2011")
+    check("0.59 review M3: the brief names a working path in the routine's folder, the tool keeps the accepted note in reading-notes/, a note sent "
+          "again and refused leaves the accepted one as it was (status: accepted, unchanged), and the kept file is refused as the file sent"
+          f" ({broken[:90]} | {in_place[:110]})" + (f" (said: {ok[:200]})" if ok else ""),
+          f"Write it to {work}" in handed.get("foster2011", "") and f"--file {work} --by agent:writer" in handed.get("foster2011", "")
+          and "where only the tool writes" in handed.get("foster2011", "") and not ok and accepted and "so the one already accepted stands" in broken
+          and kept.read_text() == accepted and st["items"]["foster2011"]["status"] == "accepted" and not st["items"]["foster2011"].get("changed")
+          and "is the file the tool keeps once it accepts an output, and only the tool writes there" in in_place and str(work) in in_place)
+    # L1: klemes1986 is refused once, and a restart ends its agent and no other
+    once = done(_write_note(tmp, "k1", _note("klemes1986", second_half="")), "klemes1986")
+    said = [_routine(study, "next", resume=["foster2011"]), _routine(study, "next", resume=["nobody1999"])]
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        _routine(study, "next", json=True, resume=["klemes1986"])
+    resumed = json.loads(buf.getvalue())
+    brief = Path(resumed["hand_out"][0]["brief"]).read_text() if resumed["hand_out"] else ""
+    check("0.59 review L1: --resume takes back only the items it names, which are out (okafor2019, still out with its reader, is not handed out "
+          f"again); naming one that is not out is refused; the new brief says its note was refused once and why ({[q[:70] for q in said]})",
+          "it may be sent again once" in once and "foster2011 is not out (it stands as: accepted)" in said[0] and "nobody1999 is no item or step of this run" in said[1]
+          and [x["item"] for x in resumed["hand_out"]] == ["klemes1986"] and run_state(j, m)["items"]["okafor2019"]["handed"] == 1
+          and "its note was refused once (`second_half`" in brief and "one more refusal marks it failed" in brief)
+    # M5: an honest note, longer than its form asks and read at two addresses, is accepted with a line saying so
+    long = " ".join([KLEMES_NOTE["concludes"]] + ["The test is put forward as a general idea for judging any model of a record."] * 14)
+    may = " ".join(["cite it for the split-sample test as a published idea"] + ["that holds part of a record out of the fitting"] * 6)
+    two = dict(KLEMES_NOTE, concludes=long, use={"may": may, "may_not": KLEMES_NOTE["use"]["may_not"]},
+               evidence=dict(KLEMES_NOTE["evidence"], address=["https://example.org/klemes", "https://example.org/klemes-copy"]))
+    not_https = reading_note_problems(Library.of_study(study.d).find("klemes1986"), dict(two, evidence=dict(two["evidence"], address=["https://example.org/k", "a copy"])),
+                                      Library.of_study(study.d).entries())[0]
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        ok = done(_write_note(tmp, "k2", two), "klemes1986")
+    rec = j.events()[-1]["data"].get("record") or {}
+    check("0.59 review M5: a note whose `concludes` and use line pass the most their form asks, read at two https addresses, is accepted (not "
+          f"refused, and no try used), and the acceptance and its record say so in a line; an address that is not https is refused ({buf.getvalue()[-260:]})"
+          + (f" (said: {ok[:200]})" if ok else ""),
+          not ok and f"`concludes` has {word_count(long)} words, more than the 150 its form asks" in buf.getvalue() and word_count(long) > 150
+          and f"`use: may` has {word_count(may)} words, more than the 60 its form asks" in buf.getvalue() and "accepted as it is" in buf.getvalue()
+          and len(rec.get("longer_than_asked") or []) == 2 and rec.get("address") == "https://example.org/klemes; https://example.org/klemes-copy"
+          and any("`address` is the address of the page read through the fetch tool" in q for q in not_https))
+    # L2: a restart between the library's write and the journal's acceptance
+    real = Journal.append
+
+    def stops(self, by, model, kind, data):
+        if kind == "output.accepted":
+            raise OSError("the machine stopped")
+        return real(self, by, model, kind, data)
+    Journal.append = stops
+    try:
+        done(_write_note(tmp, "o", dict(OKAFOR_NOTE, work="okafor2019")), "okafor2019")
+    except OSError:
+        pass
+    finally:
+        Journal.append = real
+    first = [r for r in Library.of_study(study.d).find("okafor2019").get("readings") or [] if r.get("note")]
+    again = done(_write_note(tmp, "o", dict(OKAFOR_NOTE, work="okafor2019")), "okafor2019")
+    o = Library.of_study(study.d).find("okafor2019")
+    check("0.59 review L2: a note whose reading the library holds already, because a restart came between the library's write and the "
+          f"journal's, is accepted when sent again and adds no second reading and no second passage" + (f" (said: {again[:200]})" if again else ""),
+          len(first) == 1 and not again and len([r for r in o.get("readings") or [] if r.get("note")]) == 1
+          and len([x for x in o["passages"] if x.get("from") == "a reading note"]) == 1 and run_state(j, m)["items"]["okafor2019"]["status"] == "accepted")
+    # M5 for the join: an honest paragraph longer than its form asks; the join's brief names its working path
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        _routine(study, "next", json=True)
+    join = Path(json.loads(buf.getvalue())["hand_out"][0]["brief"]).read_text()
+    longer = dict(DIVIDES_GOOD, divides=" ".join([DIVIDES_GOOD["divides"]] + ["Whether degraded readings were removed first is what divides them."] * 32))
+    dest = out / "routine-read-the-works" / "divide.yaml"
+    dest.write_text(yaml.safe_dump(longer, sort_keys=False))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        ok = _routine(study, "done", by="agent:writer", step="divide", file=str(dest))
+    check("0.59 review M3 and M5: the join's brief names its working path, and a paragraph longer than its form asks is accepted with a line "
+          f"saying so and kept as how-the-results-divide.yaml ({buf.getvalue()[-200:]})" + (f" (said: {ok[:200]})" if ok else ""),
+          f"--step divide --file {dest} --by agent:writer" in join and not ok and word_count(longer["divides"]) > 350
+          and f"`divides` has {word_count(longer['divides'])} words, more than the 350 its form asks" in buf.getvalue()
+          and (out / "how-the-results-divide.yaml").read_text() == dest.read_text())
+    # the paper reads the last run of read-the-works alone, and never a journal of another name
+    first = readings_for_the_paper(out)
+    shutil.copyfile(j.log, out / "routine-an-old-copy.jsonl")
+    _refusal(manuscript_readings, study, A(by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, they are right."))
+    _routine(study, "start", works=["foster2011,okafor2019"])
+    none_yet = readings_for_the_paper(out)
+    _routine(study, "next")
+    for wid, note in (("foster2011", _note("foster2011", leaves_open="Whether the noise model holds after 2010.")), ("okafor2019", dict(OKAFOR_NOTE, work="okafor2019"))):
+        done(_write_note(tmp, f"r2-{wid}", note), wid)
+    _routine(study, "next")
+    _routine(study, "done", by="agent:writer", step="divide", file=_write_note(tmp, "d2", dict(DIVIDES_GOOD, on_no_side={})))
+    second = readings_for_the_paper(out)
+    check("0.59 review: the paper reads the last run of read-the-works alone: run 1 once its join is accepted, nothing while run 2 has no join "
+          "(another routine's journal beside it is not read), and run 2 once it has",
+          first is not None and first["run"] == 1 and none_yet is None and second is not None and second["run"] == 2
+          and set(second["notes"]) == {"foster2011", "okafor2019"} and second["confirmed"] is None)
+
+
+def _selftest_059_review_l3(tmp: Path, check) -> None:
+    """The review's L3: the scientist may end a run on fewer works: an item that waits to be handed out is left out on their word, which the
+    writer records; it is never handed out, the run goes on with the rest, and --again for it, or --without for an item out with its agent,
+    is refused."""
+    study, out = _routine_study(tmp)
+    _routine(study, "start", factory=str(_routine_factory(tmp, lambda r: r["bounds"].update({"at_once": 2}))))
+    _routine(study, "next")
+    readings = lambda **k: _refusal(manuscript_readings, study, A(by="agent:writer", told_by="Ada Scientist", in_words="Read only the two, please.", **k))  # noqa: E731
+    said = [readings(item="okafor2019", again=True), readings(item="klemes1986", without=True)]
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        left = readings(item="okafor2019", without=True)
+    j, m = Journal(out, "read-the-works"), Manuscript(out)
+    st = run_state(j, m)
+    for wid, note in (("foster2011", _note("foster2011")), ("klemes1986", KLEMES_NOTE)):
+        _routine(study, "done", by="agent:writer", step="read", item=wid, file=_write_note(tmp, f"n-{wid}", note))
+    nxt = io.StringIO()
+    with contextlib.redirect_stdout(nxt):
+        _routine(study, "next", json=True)
+    handed = json.loads(nxt.getvalue())
+    told = m.last("readings.told")
+    check("0.59 review L3: an item that waits to be handed out is left out on the scientist's word, recorded by the writer (standing: told the agent); "
+          "it is never handed out, the join comes once the other notes are accepted, and --again for a waiting item or --without for one out with its "
+          f"agent is refused ({[q[:80] for q in said]})" + (f" (said: {left[:200]})" if left else ""),
+          "okafor2019 is not an item of run 1 of read-the-works that failed" in said[0] and "it stands as: out" in said[1] and not left
+          and "the run goes on without it, and it will not be handed out" in buf.getvalue() and st["items"]["okafor2019"]["status"] == "left out"
+          and told["data"]["failure"] is None and told["data"]["standing"] == TOLD and [(x["step"], x["item"]) for x in handed["hand_out"]] == [("divide", None)]
+          and not any(e["data"].get("item") == "okafor2019" for e in j.events() if e["kind"] == "item.handed-out"))
+
+
+ROUND_059 += (_selftest_059_review_group2, _selftest_059_review_l3)
+
+
+def _selftest_059_opt_in(tmp: Path, check) -> None:
+    """The owner's decision 31: the routine ships opt-in. Nothing starts it: the roles, the skill and the writer's page say that the writer
+    reads the works itself by default, and that the routine runs only when the scientist or the coordinating agent chooses it."""
+    text = lambda *parts: " ".join(FACTORY.joinpath(*parts).read_text().split())  # noqa: E731
+    coord, writer = text("agents", "coordinating", "agent.md"), text("agents", "writer", "agent.md")
+    rtw = text("agents", "writer", "skills", "read-the-works", "SKILL.md")
+    tools = rtw.split("## With the factory's tools")[-1]
+    page = " ".join((REPO / "docs" / "WRITER.md").read_text().split())
+    check("0.59 texts: nothing starts the routine by default: the coordinating agent, the writer, the skill and the writer's page say the writer reads "
+          "the works itself, one after another, and that the routine runs only when the scientist or the coordinating agent chooses it",
+          "Nothing starts it by default: the writer reads the works itself, one after another, unless the scientist or you choose the routine" in coord
+          and "By default you read them yourself, one after another" in writer and "which runs only when the scientist or the coordinating agent chooses it" in writer
+          and "**The whole list in turn**, the usual way" in tools and "sf.py library read <id>" in tools and "sf.py library passage <id>" in tools
+          and "which runs only when the scientist or the coordinating agent chooses it" in tools
+          and "The routine runs only when you or the coordinating agent choose it; by default the writer reads the works itself" in page
+          and "\"paper-drafts/*/reading-notes.md\"" in FACTORY.joinpath("agents", "writer", "agent.md").read_text())
+
+
+ROUND_059 += (_selftest_059_opt_in,)

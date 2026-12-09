@@ -849,3 +849,106 @@ def tool_python_words(script: str, missing: list) -> str:
     return (f"its script `{script}` imports {', '.join(missing)}, which `{{python}}` does not have: `{{python}}` is the tools' own Python, "
             "with only their packages. Run it with `uv run` instead, and name each package in the script's `# /// script` block "
             "(dependencies = [...]); the tool then prepares a Python with them, from wheels only")
+
+
+# ---------------------------------------------------------------- routines (factory version 0.59.0)
+# A routine is a small file of the factory, routines/<name>.yaml: the steps agents take between two acts of people, as data. Each step
+# is a role with a skill; one step may run once for each item of a list, several at a time; the step after it joins what they returned;
+# the last step may be a person's word, where the run waits; and the bounds say how many items the run may start, how many at once, and
+# that on a failure the run waits for the person. The study tool holds a run (`sf.py routine`, tools/parts/sf/routine.py); the harness
+# supplies the hands. A routine has no guards, no loops, no votes and one level only: anything else is refused when it is read, here,
+# by the study tool and by the validator alike. It records no act of a person and never decides a study's stage.
+ROUTINES_FOLDER = "routines"
+ROUTINE_LISTS = {  # what a step may run once for each item of: a list the study tool draws
+    "works-that-carry-a-claim": "the works of the study's library that will carry a claim in the paper"}
+ROUTINE_RETURNS = {  # what a step returns: a contract the study tool checks each output against
+    "reading-note": "a typed reading note on one work, with its evidence header",
+    "how-the-results-divide": "one paragraph on how the published results divide once each work is read, resting on the accepted notes"}
+ROUTINE_PEOPLE = ("scientist",)  # whose word a step may wait for
+ROUTINE_ON_FAILURE = ("wait-for-the-person",)
+ROUTINE_KEYS = ("description", "steps", "bounds")
+ROUTINE_STEP_KEYS = ("id", "role", "skill", "for_each", "returns", "asks", "person")
+ROUTINE_BOUND_KEYS = ("items", "at_once", "on_failure")
+ROUTINE_NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
+# what a routine is not, by the keys that would ask for it, each with the sentence that refuses it
+ROUTINE_NOT = (
+    (("when", "if", "unless", "guard", "guards", "condition", "only_if", "on_verdict", "routes", "transitions"),
+     "a routine has no guards: every step runs, in the order written, and what a step returned never chooses the next one"),
+    (("loop", "loops", "repeat", "until", "while", "rounds", "max_rounds", "retry", "retries", "goto", "back_to"),
+     "a routine has no loops: a step runs once, or once for each item; an output that is refused may be sent again once, and after a "
+     "second refusal the run waits for the person"),
+    (("vote", "votes", "voters", "quorum", "majority", "judges", "copies", "best_of"),
+     "a routine takes no votes: one output for each item, checked against the step's contract"),
+    (("steps", "routine", "routines", "spawn", "children", "sub_steps", "then", "after", "depends_on", "parallel"),
+     "a routine is one level deep and runs in the order written: a step starts no routine and holds no steps of its own"),
+)
+
+
+def routine_problems(spec, where: str = "the routine") -> list:
+    """Every way a routine's file is not a routine, in words: an unknown key (a guard, a loop, a vote and a deeper level each refused
+    by name), a step that is neither a role with a skill nor a person's word, more than one step that runs once for each item, a
+    person's step that is not the last, or bounds that are not the three a routine has. What its names refer to (the role, the skill)
+    is checked by whoever reads the factory (the validator's `references` rule, the study tool when a run starts)."""
+    if not isinstance(spec, dict):
+        return [f"{where}: is a mapping with {', '.join(ROUTINE_KEYS)}"]
+
+    def unknown(key, at: str, known: tuple, inside_a_step: bool) -> str:
+        for names, why in ROUTINE_NOT:
+            if str(key) in names and not (str(key) == "steps" and not inside_a_step):
+                return f"{at}: `{key}`: {why}"
+        return f"{at}: the key `{key}` is not one a routine has (known here: {', '.join(known)})"
+    p = [unknown(k, where, ROUTINE_KEYS, False) for k in spec if k not in ROUTINE_KEYS]
+    if not isinstance(spec.get("description"), str) or not spec["description"].strip():
+        p.append(f"{where}: `description` says in a sentence what the routine is for")
+    steps = spec.get("steps")
+    if not isinstance(steps, list) or not steps:
+        return p + [f"{where}: `steps` is a list of one step or more, in the order they run"]
+    ids, each = [], []
+    for n, s in enumerate(steps, 1):
+        at = f"{where}, step {n}"
+        if not isinstance(s, dict):
+            p.append(f"{at}: is a mapping (id, role, skill, returns; or id and person)")
+            continue
+        p += [unknown(k, at, ROUTINE_STEP_KEYS, True) for k in s if k not in ROUTINE_STEP_KEYS]
+        sid = s.get("id")
+        if not isinstance(sid, str) or not ROUTINE_NAME.match(sid):
+            p.append(f"{at}: `id` is a name (lower case words joined by hyphens)")
+        elif sid in ids:
+            p.append(f"{at}: the id `{sid}` is used twice")
+        ids.append(sid)
+        if "person" in s:
+            if s["person"] not in ROUTINE_PEOPLE:
+                p.append(f"{at}: `person` is one of {', '.join(ROUTINE_PEOPLE)}: whose word the run waits for")
+            extra = [k for k in ("role", "skill", "for_each", "returns", "asks") if k in s]
+            if extra:
+                p.append(f"{at}: a person's step holds `id` and `person` and nothing else ({', '.join(extra)} given): the run only waits there, "
+                         "and the person's word is recorded by the agent they tell, never by the routine")
+            if n != len(steps):
+                p.append(f"{at}: a person's step is the last step: the run waits there and ends on their word")
+            continue
+        for k in ("role", "skill", "returns"):
+            if not isinstance(s.get(k), str) or not s[k].strip():
+                p.append(f"{at}: `{k}` is required: a step is a role with a skill, and returns what the tool can check")
+        if isinstance(s.get("returns"), str) and s["returns"] not in ROUTINE_RETURNS:
+            p.append(f"{at}: `returns: {s['returns']}` is no contract the tool checks (known: {', '.join(ROUTINE_RETURNS)})")
+        if "for_each" in s:
+            each.append(n)
+            if s["for_each"] not in ROUTINE_LISTS:
+                p.append(f"{at}: `for_each: {s['for_each']}` is no list the tool draws (known: {', '.join(ROUTINE_LISTS)})")
+        if "asks" in s and not (isinstance(s["asks"], list) and s["asks"] and all(isinstance(q, str) and q.strip() for q in s["asks"])):
+            p.append(f"{at}: `asks` is a list of the pointed questions the step's brief carries, each a sentence")
+    if len(each) > 1:
+        p.append(f"{where}: steps {' and '.join(map(str, each))} each run once for each item of a list, and a routine has one such step: it is "
+                 "one level deep")
+    if each and each[0] == len(steps):
+        p.append(f"{where}: the step that runs once for each item is the last: a step after it joins what the items returned")
+    b = spec.get("bounds")
+    if not isinstance(b, dict):
+        return p + [f"{where}: `bounds` is required: {', '.join(ROUTINE_BOUND_KEYS)}"]
+    p += [unknown(k, f"{where}, bounds", ROUTINE_BOUND_KEYS, False) for k in b if k not in ROUTINE_BOUND_KEYS]
+    for k, what in (("items", "the most items the run may start"), ("at_once", "how many it may have out at once")):
+        if not (isinstance(b.get(k), int) and not isinstance(b.get(k), bool) and b[k] >= 1):
+            p.append(f"{where}, bounds: `{k}` is a whole number, one or more: {what}")
+    if b.get("on_failure") not in ROUTINE_ON_FAILURE:
+        p.append(f"{where}, bounds: `on_failure` is {ROUTINE_ON_FAILURE[0]}: after a second refusal the run waits for the person, and nothing else")
+    return p
