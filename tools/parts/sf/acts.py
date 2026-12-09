@@ -1294,7 +1294,8 @@ def cmd_check_request(study: Study, a) -> None:
     if a.act not in ("registration", "sign-off", RETRY_ACT):
         raise Refused("`--act` is registration, sign-off or retry")
     asked, done = study.last(f"{a.act}.requested"), study.last("registration.recorded")
-    after = a.act == "registration" and done is not None and (asked is None or done["seq"] > asked["seq"])  # registered on it (0.62.2)
+    after = (a.act == "registration" and done is not None and asked is not None and done["seq"] > asked["seq"]
+             and route_of(done) in (LOCAL, PULL_REQUEST))  # registered on it on a real route (0.62.2); a typed one changes nothing
     problems = request_problems(study, a.act, Path(getattr(a, "factory", None) or FACTORY), skip=AFTER_REGISTRATION if after else ())
     if problems:
         raise Refused(f"the {a.act} request does not match the files as they stand: " + "; ".join(problems[:8])

@@ -79,7 +79,7 @@ def carried_settings_problems(study, manifest: dict, text: str, factory, layers:
     ones its EVIDENCE.md shows, word for word; within the floors and the group's bounds; each from a layer that gives it here, or from
     one only the writing machine has and that no committed layer above overrides; and, in local mode, where this machine has every
     layer the agent's did, the ones the layers give here. Without `layers` (the settings are the ones the registration froze, 0.62.2)
-    only the last."""
+    only the first, the words EVIDENCE.md shows."""
     if not isinstance(manifest, dict) or manifest.get("act") != "registration" or "settings" not in manifest:
         return []
     carried = manifest.get("settings")

@@ -12127,6 +12127,14 @@ def _selftest_0622_check_request(tmp: Path, check) -> None:
           not said and not asked)
     _hand_edit_library(study)
     check("0.62.2: and still refuses a library edited by hand", "edited by hand" in _refusal(cmd_check_request, study, A(act="registration", factory=str(lf))))
+    typed = _uncited_library_study(tmp, "STUDY-LT")  # a typed practice registration on the branch does not turn the required check green
+    cmd_test(typed, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(typed, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(typed, A(by="agent:coordinating"))
+    _grow_library(typed)
+    cmd_registration(typed, A(by="human:tester", evidence=URL))
+    check("0.62.2 (N1): after a typed practice registration, `check-request` still refuses a request the library has outgrown",
+          "library" in _refusal(cmd_check_request, typed, A(act="registration")))
 
 
 def _selftest_0622_words(tmp: Path, check) -> None:
