@@ -1028,10 +1028,10 @@ def paper_words_problems(words, facts: dict, entries: list | None = None, yours:
         if k in READING_SLOTS and not (fr.get("on") and fr.get("ready")):  # factory version 0.59.0: drafted only from the readings, and only where the setting allows
             p.append(f"`{k}` is the scientist's to write (the setting outputs.paper_draft.draft_from_readings is off): the draft marks it for you to "
                      "write, and the notes for the authors hold its evidence" if fr and not fr.get("on") else
-                     f"`{k}` is the scientist's to write until the works are read: the writer drafts it only from accepted reading notes and the paragraph "
-                     "on how the published results divide, and there are no reading notes with such a paragraph for this draft. Read the works first "
-                     "(`sf.py routine start read-the-works`, the skill read-the-works); until then the draft marks the section for the scientist to write, "
-                     "with its evidence in the notes for the authors")
+                     f"`{k}` is the scientist's to write until the works are read: the writer drafts it only from the accepted reading notes and the "
+                     "paragraph on how the published results divide of the last run of the routine read-the-works, and there are no reading notes with "
+                     "such a paragraph for this draft (or no run was started: the routine runs only when the scientist or the coordinating agent chooses it, `sf.py routine "
+                     "start read-the-works`). Until then the draft marks the section for the scientist to write, with its evidence in the notes for the authors")
         elif k not in PAPER_SLOTS:
             p.append(f"`{k}` is not a slot of the draft (its slots: {', '.join(PAPER_SLOTS)})")
     need = ["title", "abstract", "data", "methods", "results", "conclusions"] + (["simulation"] if facts.get("simulation") else [])
