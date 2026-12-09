@@ -228,8 +228,6 @@ def forecast_in_words(plan: dict, got: dict, study=None) -> list:
     out = ["", f"**The forecast is issued at this registration** ({shape}): `{f['file']}` is bound by its checksum (sha256 {str(f['sha256'])[:16]}) "
                f"with the code. It is scored on or after {f['scoring_date']}; until then the study waits on the calendar, and an unblinding "
                "before that day is refused. A forecast revised after its issue is a new study that cites this one."]
-    if f.get("shape") == "one prediction":
-        out += ["", ONE_CANNOT_SHOW_SKILL + "."]
     return out
 
 

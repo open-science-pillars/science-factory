@@ -5,7 +5,7 @@
 description: "A forecast registered at its issue and scored once its observations exist: one prediction with its interval, or a set scored against a baseline."
 study_kinds: [confirmatory, estimate]
 parts:
-  - {id: shape, asks: "one prediction with its interval, or a set of forecasts scored by a skill score (`one prediction` or `a set`)", missing: refused}
+  - {id: shape, asks: "one prediction with its interval, or a set of forecasts scored by a skill score", missing: refused}
   - {id: forecast_file, asks: "the file that holds the forecast as issued, a path in the study bound with the code", missing: refused}
   - {id: observed, asks: "what will be observed, and from which product", missing: refused}
   - {id: product_version, asks: "which version of the product rules if a new one comes out before the scoring", missing: refused}

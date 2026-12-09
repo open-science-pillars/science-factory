@@ -10992,7 +10992,7 @@ def _selftest_062_register(tmp: Path, check) -> None:
         check(f"0.62 register: the request says the forecast is issued at the registration, bound by checksum, scored after its date ({said[:90]})",
               "**The forecast is issued at this registration** (one prediction with its interval): `{study}/forecast.yaml` is bound by its checksum" in ev
               and "It is scored on or after 2032-01-15; until then the study waits on the calendar" in ev
-              and "One forecast cannot show skill" in ev and "the forecast, issued at this registration on 2026-12-09" in ev)
+              and "One prediction cannot show skill" in ev and "the forecast, issued at this registration on 2026-12-09" in ev)
         cmd_registration(s, A(by="human:tester", evidence=URL))
         f = (s.last("registration.recorded")["data"].get("forecast") or {})
         check("0.62 register: the registration binds the forecast file by checksum, the shape, the scoring date and the day of issue",
