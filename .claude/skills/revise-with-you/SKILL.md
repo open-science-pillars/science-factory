@@ -11,6 +11,8 @@ The draft becomes the scientist's paper by their edits. Their words carry proven
 
 A unit is a block of `draft.md` as you edit it: the title, the authors line, a heading, a paragraph, a caption, an item of a list. Once a version of yours is in git, the tool merges the writer's next draft into your latest version unit by unit. Every unit you wrote or changed stands word for word in its place, the tool's own sections included (a line you add to the Author Contributions or Open Research stays); a unit you deleted is not put back; only the writer's own units that you left untouched take its changes. The skeleton is not written again over your text. The `.tex` is written from `draft.md`: an edit made in `draft.tex` is refused, never lost, so make it in `draft.md`.
 
+To start a paper again, the scientist deletes its folder in git and commits that; the writer records their word before any other step (`sf.py manuscript start-again`, told the agent), and the versions before it are no longer read as theirs. A paragraph of the earlier paper carried into the new one keeps the origin it had there, and provenance.md and the notes for the authors name it.
+
 ## How the origins are worked out
 
 The tool keeps each version the writer rendered (`paper-drafts/<STUDY>/versions/`) and finds each of yours in git, one per commit that changed `draft.md`, with its author, its committer and whether it is signed. Each counted unit (the title, paragraphs, key points, list items, captions; not the tool's sections) gets one origin:
