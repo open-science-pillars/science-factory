@@ -1349,7 +1349,8 @@ def request_problems(study: Study, act: str, factory: Path, merged: dict | None 
         carried = carried_settings_problems(study, merged, text, factory)
         with settings_of_the_request(study, merged):
             here = manifest_now(study, checked_plan(study), study.events(), factory, act)
-        return carried + manifest_difference({k: v for k, v in merged.items() if k in here and k not in skip}, here)
+        return carried + manifest_difference({k: v for k, v in merged.items() if k in here and k not in skip},
+                                             {k: v for k, v in here.items() if k not in skip})  # both sides (0.62.1)
     try:
         asked = json.loads((study.d / folder / "manifest.json").read_text())
         text = (study.d / folder / "EVIDENCE.md").read_text()
@@ -1362,7 +1363,8 @@ def request_problems(study: Study, act: str, factory: Path, merged: dict | None 
     late = forecast_request_problem(study, plan) if act == "registration" else None  # a forecast overtaken by its window (0.62.0)
     with settings_of_the_request(study, asked):
         here = manifest_now(study, plan, study.events(), factory, act)
-    return ([late] if late else []) + carried + manifest_difference({k: v for k, v in asked.items() if k in here and k not in skip}, here)
+    return ([late] if late else []) + carried + manifest_difference({k: v for k, v in asked.items() if k in here and k not in skip},
+                                                                    {k: v for k, v in here.items() if k not in skip})  # both sides (0.62.1)
 
 
 @contextlib.contextmanager
