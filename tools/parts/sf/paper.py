@@ -2634,6 +2634,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     if held:
         raise Refused("the study's library does not hold up: " + "; ".join(held) + ". Nothing was written")
     m = Manuscript(out)
+    earlier_paper_gone(out, m)  # factory version 0.60.1: a paper folder found gone is said, with what to do
     if m.versions():
         sync_your_versions(study, out, m, by, study.model)
     yours_exist = any(e["kind"] == "version.yours" for e in m.versions())
@@ -2824,8 +2825,9 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     else:
         (out / TEMPLATE_FILE).write_text(words_template(facts))
     (out / TASK_FILE).write_text(referee_task(facts, out, study, (study.model or Study.default_model) if str(by).startswith("agent:") else None))  # the model the writer declares as it writes this draft, as the manuscript log records it
-    (out / NOTES_FILE).write_text(notes_for_the_authors(facts, lit_refused + lit_flags, answered_flags(m)))
     prov = provenance_of(out, merged, facts, extra=[("writer", meta, pure)], entries=study_library(study)) if words else None
+    (out / NOTES_FILE).write_text(notes_for_the_authors(facts, lit_refused + lit_flags, answered_flags(m))
+                                  + ("\n" + started_again_words(m, prov or {}).rstrip("\n") + "\n" if m.last(STARTED_AGAIN) else ""))  # 0.60.1, review M4
     keys, tokens = {c["key"] for c in facts.get("citations") or []}, fact_numbers(facts)
     your_flags = [f"your text: {q}" for u in md_units(merged) if norm(u["text"]) in mine
                   for q in prose_problems(u["section"] or "the head", u["text"], keys, tokens)]

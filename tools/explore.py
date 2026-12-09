@@ -702,7 +702,9 @@ def cmd_start(x: Exploration, a) -> None:
         final = dt.date.fromisoformat(window["start"]) - dt.timedelta(days=1)
         if first <= final:
             gap = {"start": first.isoformat(), "end": final.isoformat()}
-    sa = {"how": how, "subject": subject, "window": window, "sites": sites, "releases": releases, "paths": paths, "also_held_out": others,
+    sa = {"how": how, "subject": subject, "window": window, "sites": sites, "releases": releases, "also_held_out": others,
+          # 0.60.1: by its path from this folder, as the working data's places are, read through held_out_located
+          "paths_from_exploration": [os.path.relpath(q, x.d.resolve()) for q in paths],
           "time_keys": [k.strip() for k in (a.time_keys or ",".join(TIME_KEYS)).split(",") if k.strip()],
           "why": why,
           "working": {"description": a.working, "window": working, "places": places}}
@@ -867,7 +869,7 @@ def cmd_read(x: Exploration, a) -> None:
 def cmd_run(x: Exploration, a) -> None:
     ev = x.events()
     start = x.started()
-    sa = start["data"]["held_out"]
+    sa = held_out_located(start["data"]["held_out"], x)
     if breached(ev):
         raise Refused("this exploratory study is spoiled: held-out data reached it (see held-out.reached in the log). Nothing more is looked at here")
     if not last(ev, "knowledge.listed"):
@@ -1080,7 +1082,7 @@ def cmd_recheck(x: Exploration, a) -> None:
     """Run a logged analysis again and compare what comes out, without adding an analysis: for the review agent. With
     `--variant`, run the reviewer's own script in the analysis's place instead, unlogged."""
     ev = x.events()
-    sa = x.started()["data"]["held_out"]
+    sa = held_out_located(x.started()["data"]["held_out"], x)
     e = next((e for e in ev if e["kind"] == "analysis.run" and e["data"]["id"] == a.analysis), None)
     if e is None:
         raise Refused(f"there is no {a.analysis} in the log")
@@ -1288,7 +1290,7 @@ def cmd_end(x: Exploration, a) -> None:
 
 def handover_problems(x: Exploration, ev: list) -> list:
     start, p = ev[0], []
-    sa = start["data"]["held_out"]
+    sa = held_out_located(start["data"]["held_out"], x)
     ended, preliminary_result = last(ev, "exploration.ended"), last(ev, "preliminary-result.recorded")
     if sa["how"] == "nothing":
         p.append("nothing was held out, so there is no data a confirmatory study could hold out")
@@ -1453,7 +1455,7 @@ def cmd_hand_over(x: Exploration, a) -> None:
 def study_problems(x: Exploration, study_dir: Path) -> list:
     ev = x.events()
     start = x.started()
-    sa, p = start["data"]["held_out"], []
+    sa, p = held_out_located(start["data"]["held_out"], x), []
     study = sf.Study(study_dir)
     sev = study.events()
     if not sev or sev[0]["kind"] != "study.started":
@@ -1827,6 +1829,7 @@ def check_log(x: Exploration, posted: list | None = None) -> list:
         on_file = None
     if on_file != sa:
         p.append("held-out-data.json is not what the log says was held out")
+    sa = held_out_located(sa, x)
     if sf.sha_file(x.d / "request.md") != start["data"]["request"]["sha"]:
         p.append("request.md is not the request the exploratory study was started with")
     mark = f"{start['seq']}:{start['hash']}"
@@ -2029,7 +2032,7 @@ def cmd_promote(x: Exploration, a) -> None:
         raise Refused("the README says, each in a sentence or more: " + ", ".join(missing))
     runs = [r for r in ev if r["kind"] == "analysis.run" and r["data"]["script_sha"] == e["data"]["script_sha"] and r["data"]["exit_code"] == 0
             and r["data"].get("ran_in")]
-    sa = start["data"]["held_out"]
+    sa = held_out_located(start["data"]["held_out"], x)
     left_out = {r["data"]["id"]: why for r in runs for why in [not_working_data(x, sa, r["data"]["ran_in"].get("placed") or [])] if why}
     if a.analysis in left_out:
         raise Refused(f"{a.analysis} was given what is not the exploratory study's working data as it stood ({left_out[a.analysis]}); nothing is promoted")

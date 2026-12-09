@@ -3691,6 +3691,19 @@ def selftest() -> int:
                 fn(Path(t).resolve(), check)
             except Exception as e:  # noqa: BLE001
                 check(f"0.60 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+    for fn in globals().get("ROUND_0601", ()):  # factory version 0.60.1: three faults left from earlier rounds
+        kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                fn(Path(t).resolve(), check)
+            except Exception as e:  # noqa: BLE001
+                check(f"0.60.1 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+            finally:
+                if kept_home is None:
+                    os.environ.pop("SCIENCE_FACTORY_HOME", None)
+                else:
+                    os.environ["SCIENCE_FACTORY_HOME"] = kept_home
+                SETTINGS_CLI[:] = []
     for fn in globals().get("ROUND_052", ()):  # factory version 0.52.0: settings in layers
         kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -10827,3 +10840,285 @@ def _selftest_060_texts(tmp: Path, check) -> None:
 
 
 ROUND_060 = (_selftest_060_plan, _selftest_060_table, _selftest_060_page, _selftest_060_top, _selftest_060_texts)
+
+
+# ---- factory version 0.60.1: three faults left from earlier rounds --------------------------------------------------------------------
+MADE_FROM_THE_STUDY = ("import json, pathlib, sys\nsys.dont_write_bytecode = True\nimport registered\nHERE = pathlib.Path(__file__).resolve().parent\n"
+                       "toy = registered.STUDY / 'toy.py'\nn = len(toy.read_text().splitlines())\n"
+                       "(HERE / 'rec.json').write_text(json.dumps({'lines': n}))\n"
+                       "registered.log_variation('the lines of the method', {'lines': n}, record='rec.json', inputs=[str(toy)])\n")
+
+
+MADE_FROM_THE_TOP = ("import json, pathlib, sys\nsys.dont_write_bytecode = True\nimport registered\nHERE = pathlib.Path(__file__).resolve().parent\n"
+                     "shared = registered.TOP / 'methods' / 'shared.txt'\nn = len(shared.read_text())\n"
+                     "(HERE / 'rec2.json').write_text(json.dumps({'chars': n}))\n"
+                     "registered.log_variation('the shared file', {'chars': n}, record='rec2.json', inputs=[str(shared)])\n")
+
+
+def _uv_script(f: Path) -> subprocess.CompletedProcess:
+    env = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip()) and not k.startswith("SF_")}
+    return subprocess.run(["uv", "run", "--no-config", "--no-project", str(f)], cwd=f.parent, capture_output=True, text=True, env=env,
+                          stdin=subprocess.DEVNULL, timeout=600)
+
+
+def _selftest_0601_copied(tmp: Path, check) -> None:
+    """0.60.1, fault 1: a study repository works wherever it is copied. The notebook's helper names the study by its path from the notebook,
+    a variation's inputs inside the repository are logged by their path from the notebook, an old log's absolute paths are found again
+    in the copy when read, and the rebuild repairs a helper that names an old place."""
+    if not shutil.which("uv"):
+        return
+    study = _fresh(tmp / "a" / "studies", "STUDY-CP")
+    _to_registration(study, by="human:throwaway-placeholder")
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
+    cmd_notebook(study, A(by="agent:analyst"))
+    nb = tmp / "a" / "notebooks" / "STUDY-CP"
+    (nb / "made.py").write_text(MADE_FROM_THE_STUDY)
+    ran = _uv_script(nb / "made.py")
+    helper = (nb / "registered.py").read_text()
+    line = json.loads((nb / "runs.jsonl").read_text().splitlines()[-1])
+    check("0.60.1 copied: the helper names the study by its path from the notebook, and a variation's input inside the repository is "
+          "logged by its path from the notebook" + (f" (exit {ran.returncode}: {ran.stderr[-300:]})" if ran.returncode else ""),
+          ran.returncode == 0 and str(tmp / "a") not in helper and line.get("inputs") == [{"path": "../../studies/STUDY-CP/toy.py",
+                                                                                          "sha256": sha_file(study.d / "toy.py")}])
+    (tmp / "a" / "methods").mkdir()
+    (tmp / "a" / "methods" / "shared.txt").write_text("a file of the repository's, outside the study\n")
+    (nb / "made2.py").write_text(MADE_FROM_THE_TOP)
+    ran2 = _uv_script(nb / "made2.py")
+    shutil.copytree(tmp / "a", tmp / "b")
+    shutil.move(str(tmp / "a"), str(tmp / "gone"))  # the old place is no longer there
+    there = Study(tmp / "b" / "studies" / "STUDY-CP")
+    nb2 = tmp / "b" / "notebooks" / "STUDY-CP"
+    ran = _uv_script(nb2 / "made.py")
+    said = _refusal(lambda: notebook_variation(there, "the lines of the method"))
+    check("0.60.1 copied: in the copy the variation runs again, and the tool runs its code again and draws on its record"
+          + (f" (exit {ran.returncode}: {ran.stderr[-300:]}; said: {said[:300]})" if ran.returncode or said else ""),
+          ran.returncode == 0 and not said)
+    said = _refusal(lambda: notebook_variation(there, "the shared file"))
+    check("0.60.1 copied (review L1): a variation that reads a file of the repository through registered.TOP is run again by the tool in the "
+          "copy, its input readable there" + (f" (exit {ran2.returncode}: {ran2.stderr[-300:]}; said: {said[:300]})" if ran2.returncode or said else ""),
+          ran2.returncode == 0 and not said)
+    ran = subprocess.run(["uv", "run", "--no-config", "--script", str(nb2 / "study-cp-notebook.py")], cwd=nb2, capture_output=True, text=True,
+                         stdin=subprocess.DEVNULL, timeout=600, env={k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip()) and not k.startswith("SF_")})
+    check("0.60.1 copied: the copy's notebook reproduces the registered result from the copy" + (f" (exit {ran.returncode}: {(ran.stdout + ran.stderr)[-300:]})" if ran.returncode else ""),
+          ran.returncode == 0 and "Reproduced:" in ran.stdout)
+    lines = (nb2 / "runs.jsonl").read_text().splitlines()
+    old = next(json.loads(x) for x in reversed(lines) if json.loads(x).get("kind") == "variation")
+    old["inputs"] = [{"path": str(tmp / "a" / "studies" / "STUDY-CP" / "toy.py"), "sha256": sha_file(there.d / "toy.py")},
+                     {"path": str(tmp / "a" / "methods" / "shared.txt"), "sha256": sha_file(tmp / "b" / "methods" / "shared.txt")}]
+    old["label"] = "an old line"
+    old["prev"] = sha_text(lines[-1])
+    (nb2 / "runs.jsonl").write_text("\n".join(lines + [json.dumps(old, sort_keys=True)]) + "\n")
+    said = _refusal(lambda: notebook_variation(there, "an old line"))
+    check("0.60.1 copied: an input an older helper logged by its absolute path in the old place is found in the copy when read, wherever "
+          "in the repository it was (review L8)" + (f" (said: {said[:300]})" if said else ""), not said)
+    (tmp / "a" / "studies" / "STUDY-CP").mkdir(parents=True)  # the old place back, its files changed since (review M5)
+    (tmp / "a" / "studies" / "STUDY-CP" / "toy.py").write_text("changed in the other repository\n")
+    (tmp / "a" / "methods").mkdir()
+    (tmp / "a" / "methods" / "shared.txt").write_text("changed in the other repository\n")
+    said = _refusal(lambda: notebook_variation(there, "an old line"))
+    shutil.rmtree(tmp / "a")
+    check("0.60.1 copied (review M5): with the old place there and its files changed, the copy reads its own files, which hold the logged checksums"
+          + (f" (said: {said[:300]})" if said else ""), not said)
+    top = tmp / "b"
+    plan = copy_of(there.plan())
+    plan["roots"] = {"shared": "../../methods"}
+    for t in plan["tests"].values():
+        t["command"] = list(t["command"]) + ["{shared}/run.py", "--with={shared}/x.csv"]
+    argv = registered_command(there, plan, there.events(), top)[0]
+    check("0.60.1 copied (review L5, L7): a path of the registered command inside the repository is written from @TOP@, at a word's start or "
+          "after =, and a path that merely holds the top's text elsewhere is left as it is",
+          argv[-2:] == ["@TOP@/methods/run.py", "--with=@TOP@/methods/x.csv"]
+          and from_top("/mnt" + str(top) + "/x.csv", top) == "/mnt" + str(top) + "/x.csv")
+    check("0.60.1 copied (review L6): an absolute path the command names that is not there is found, @STUDY@ and the words apart",
+          not_there(["@STUDY@/toy.py", "--out=/no/such/place/x.csv", str(there.d), "-v"]) == ["/no/such/place/x.csv"])
+    (nb2 / "registered.py").write_text(re.sub(r"(?m)^STUDY = .*$", f"STUDY = Path({str(tmp / 'a' / 'studies' / 'STUDY-CP')!r})  # read, never written",
+                                              (nb2 / "registered.py").read_text()))
+    broken = _uv_script(nb2 / "made.py")
+    cmd_notebook(there, A(by="agent:analyst"))
+    ran = _uv_script(nb2 / "made.py")
+    check("0.60.1 copied: a helper an older build wrote with the old place's path fails in the copy, and the rebuild repairs it"
+          + (f" (exit {ran.returncode}: {ran.stderr[-300:]})" if ran.returncode else ""),
+          broken.returncode != 0 and ran.returncode == 0 and str(tmp / "a") not in (nb2 / "registered.py").read_text())
+
+
+SCIENTIST_CELL = ('@app.cell\ndef _(mo, output_record):\n    # my variation: the estimate doubled\n    doubled = 2 * output_record["gain"]["estimate"]\n'
+                  '    mo.md(f"doubled: {doubled}")\n    return (doubled,)\n')
+UNPARSABLE_CELL = 'app._unparsable_cell(\n    r"""\n    half done = (\n    """,\n    name="_"\n)\n'
+MARIMO_RESAVE = """# /// script
+# dependencies = ["marimo==0.26.0", "pyyaml"]
+# ///
+import sys
+from pathlib import Path
+from marimo._ast import codegen, load
+from marimo._ast.app import InternalApp
+src, out = Path(sys.argv[1]), Path(sys.argv[2])
+internal = InternalApp(load.load_app(str(src)))
+cm = internal.cell_manager
+kw = dict(codes=list(cm.codes()), names=list(cm.names()), cell_configs=list(cm.configs()), config=internal.config)
+if "header_comments" in codegen.generate_filecontents.__code__.co_varnames:
+    kw["header_comments"] = codegen.get_header_comments(str(src))
+out.write_text(codegen.generate_filecontents(**kw))
+"""
+SCIENTIST_NOTE = '@app.cell\ndef _(mo):\n    mo.md("A note of mine between the tool\'s cells.")\n    return\n'
+
+
+def _selftest_0601_rebuild(tmp: Path, check) -> None:
+    """0.60.1, fault 2: `sf.py notebook` again keeps every cell the scientist added, in place, the header and `app = marimo.App(...)` line as
+    they stood with the packages the tool needs added, and says which cells it kept; a tool's cell whose body was changed is written afresh
+    and the notebook as it stood is kept beside it, named, ignored by git (the review: H1, M2, M3, M6)."""
+    study = _fresh(tmp / "studies", "STUDY-RB")
+    _to_registration(study, by="human:throwaway-placeholder")
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
+    cmd_notebook(study, A(by="agent:analyst"))
+    folder = tmp / "notebooks" / "STUDY-RB"
+    nb = folder / "study-rb-notebook.py"
+    text = nb.read_text()
+    text = text.replace('dependencies = ["marimo', 'dependencies = ["numpy<3", "marimo').replace(', "pyyaml"]', ', "pyyaml==6.0.2"]')
+    text = text.replace("# ///\n", '#\n# [tool.uv]\n# exclude-newer = "2026-12-01T00:00:00Z"\n# ///\n', 1)
+    text = text.replace("app = marimo.App()", 'app = marimo.App(width="medium")')
+    text = text.replace("\n\n@app.cell\ndef _(mo, registered, run):", "\n\n" + SCIENTIST_NOTE + "\n\n@app.cell\ndef _(mo, registered, run):")
+    text = text.replace('\n\nif __name__ == "__main__":', "\n\n" + UNPARSABLE_CELL + "\n\n" + SCIENTIST_CELL + '\n\nif __name__ == "__main__":')
+    nb.write_text(text)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        said = _refusal(cmd_notebook, study, A(by="agent:analyst"))
+    got = nb.read_text()
+    check("0.60.1 rebuild: the scientist's cells stay, each in its place among the tool's, a cell marimo saved as unparsable among them"
+          + (f" (said: {said})" if said else ""),
+          not said and SCIENTIST_CELL.strip() in got and SCIENTIST_NOTE.strip() in got and UNPARSABLE_CELL.strip() in got
+          and got.index("## Not registered") < got.index("A note of mine") < got.index("registered.table(") < got.index("app._unparsable_cell(")
+          < got.index("my variation") < got.index('if __name__ == "__main__":') and got.count("registered.rerun(") == 1)
+    check("0.60.1 rebuild: the header and the App line stay as the scientist set them, pins and settings kept, nothing added that is there",
+          '"numpy<3"' in got and '"pyyaml==6.0.2"' in got and '"pyyaml"' not in got and 'exclude-newer = "2026-12-01T00:00:00Z"' in got
+          and 'app = marimo.App(width="medium")' in got and got.split("# ///")[1].count("marimo==") == 1)
+    check("0.60.1 rebuild: it says which cells of the scientist's it kept, and keeps nothing beside when no tool's cell changed",
+          "kept 3 cell(s) of yours" in out.getvalue() and "my variation: the estimate doubled" in out.getvalue()
+          and not list(folder.glob("*before-rebuild*")))
+    try:
+        ast.parse(got)
+        parsed = True
+    except SyntaxError:
+        parsed = False
+    check("0.60.1 rebuild: the notebook it writes is Python", parsed)
+    with_mine = got.replace("mo.md(registered.table(output_record))", "mine_half = 0.5\n    mo.md(registered.table(output_record))")
+    nb.write_text(with_mine)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        said = _refusal(cmd_notebook, study, A(by="agent:analyst"))
+    kept = folder / "study-rb-notebook.before-rebuild.py"
+    check("0.60.1 rebuild (review M3): an edit inside a tool's cell is not lost: the cell is written afresh, the notebook as it stood is kept "
+          "beside it, named in the line and ignored by git" + (f" (said: {said})" if said else ""),
+          not said and "mine_half" not in nb.read_text() and kept.is_file() and kept.read_text() == with_mine
+          and "study-rb-notebook.before-rebuild.py" in out.getvalue() and "the output record" in out.getvalue()
+          and "study-rb-notebook.before-rebuild*.py" in (folder / ".gitignore").read_text())
+    if shutil.which("uv"):  # review H1: marimo's own save of the notebook is no change of the scientist's
+        (tmp / "resave.py").write_text(MARIMO_RESAVE)
+        saved = tmp / "saved.py"
+        env = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip()) and not k.startswith("SF_")}
+        ran = subprocess.run(["uv", "run", "--no-config", "--script", str(tmp / "resave.py"), str(nb), str(saved)], capture_output=True, text=True,
+                             env=env, stdin=subprocess.DEVNULL, timeout=600)
+        if saved.is_file():
+            nb.write_text(saved.read_text())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            said = _refusal(cmd_notebook, study, A(by="agent:analyst"))
+        check("0.60.1 rebuild (review H1): after marimo itself saves the notebook, the rebuild sees no change of a tool's cell and keeps the cells"
+              + (f" (exit {ran.returncode}: {ran.stderr[-300:]}; said: {said})" if ran.returncode or said else ""),
+              ran.returncode == 0 and saved.read_text() != got and not said and "differed" not in out.getvalue()
+              and "kept 3 cell(s) of yours" in out.getvalue() and not (folder / "study-rb-notebook.before-rebuild-2.py").exists())
+
+
+
+def _selftest_0601_start_again(tmp: Path, check) -> None:
+    """0.60.1, fault 3: a paper starts again on the scientist's word, told to the agent; the versions git holds from before it are not read as
+    theirs for the new paper, nothing is deleted from history, and a paper folder found gone is said, with what to do (and the review: H2,
+    H3, M1, M4, L2, L5)."""
+    study, out = _writer_study(tmp, git_repo=True, place=False)
+    said = _refusal(manuscript_start_again, study, A(by="agent:writer", told_by="Ada Scientist", in_words="Start the paper again from nothing please."))
+    check("0.60.1 start again (review L5): with no earlier draft in git there is nothing to start again from, and nothing is recorded",
+          "nothing to start again from" in said and not Manuscript(out).last("started.again"))
+    (tmp / "roles-good.yaml").write_text(yaml.safe_dump(ROLES_GOOD))
+    manuscript_place(study, A(by="agent:writer", file=str(tmp / "roles-good.yaml")))
+    manuscript_place(study, A(by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, those roles and readings are right."))
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v1", PAPER_WORDS_GOOD)))
+    _git_commit(tmp, "The Writer Agent")
+    carried = "One synthetic year cannot say whether the toy method helps."
+    (out / "draft.md").write_text((out / "draft.md").read_text().replace(carried, "One synthetic year cannot say much at all about the toy method."))
+    _git_commit(tmp, "Ada Scientist")
+    said = said or _refusal(manuscript_revise, study, A(by="agent:writer"))
+    _git_commit(tmp, "The Writer Agent")
+    last_state = subprocess.run(["git", "-C", str(tmp), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    early = _refusal(manuscript_start_again, study, A(by="agent:writer", told_by="Ada Scientist", in_words="Start the paper again from nothing please."))
+    check("0.60.1 start again: while the paper's folder holds its manuscript log, starting again is refused, saying the scientist deletes it in git"
+          + (f" (first: {said})" if said else ""), not said and "the scientist deletes the folder in git" in early and "git rm" not in early)
+    shutil.rmtree(out)
+    _git_commit(tmp, "Ada Scientist")
+    gone = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True))
+    check("0.60.1 start again: a paper folder found gone, with versions of its draft in git, is said, with both ways on: put it back as it last "
+          "stood (review M1: the commit that holds its last manuscript log), or start again on the scientist's word",
+          "was here before" in gone and f"git checkout {last_state[:12]} -- paper-drafts/STUDY-PD" in gone and "manuscript start-again" in gone
+          and not out.exists())
+    said = _refusal(manuscript_place, study, A(by="agent:writer", file=str(tmp / "roles-good.yaml")))
+    check("0.60.1 start again (review H2): the writer's first step of any kind in the gone folder is refused the same way, and writes no log",
+          "was here before" in said and not (out / MANUSCRIPT_LOG).exists())
+    said = _refusal(manuscript_start_again, study, A(by="agent:writer", in_words="Start the paper again please."))
+    check("0.60.1 start again (review L5): the steer needs the scientist's name in words", "--told-by" in said and not (out / MANUSCRIPT_LOG).exists())
+    check("0.60.1 start again: the steer is the writer's to record, never typed as a person",
+          "agent:writer" in _refusal(manuscript_start_again, study, A(by="human:throwaway-placeholder", told_by="Ada Scientist", in_words="Start the paper again please.")))
+    out.mkdir()
+    (out / "draft.md").write_text("# My own draft\n\nA paragraph typed this morning and not yet committed.\n")
+    said = _refusal(manuscript_start_again, study, A(by="agent:writer", told_by="Ada Scientist", in_words="Start the paper again from my text."))
+    check("0.60.1 start again (review H3): refused while a draft.md is in the folder, saying to move it out and paste what they keep into the new draft",
+          "move it out" in said and (out / "draft.md").read_text().startswith("# My own draft") and not (out / MANUSCRIPT_LOG).exists())
+    shutil.rmtree(out)
+    said = _refusal(manuscript_start_again, study, A(by="agent:writer", told_by="Ada Scientist", in_words="Start the paper again from nothing please."))
+    e = Manuscript(out).last("started.again") or {}
+    check("0.60.1 start again: recorded in the new manuscript log in the scientist's words, with the commit before which git's versions are the "
+          "earlier paper's" + (f" (said: {said})" if said else ""),
+          not said and e.get("data", {}).get("told_by") == "Ada Scientist" and e["data"].get("said") == "Start the paper again from nothing please."
+          and e["data"].get("standing") == TOLD and len(e["data"].get("after_commit") or "") == 40 and e["data"].get("earlier_versions") == 2)
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True))
+    _git_commit(tmp, "The Writer Agent")
+    said = said or _refusal(manuscript_revise, study, A(by="agent:writer"))
+    yours = [x for x in Manuscript(out).events() if x["kind"] == "version.yours"]
+    check("0.60.1 start again: the new paper's skeleton is written and none of the earlier paper's versions is read as the scientist's" + (f" (said: {said[:300]})" if said else ""),
+          not said and not yours)
+    (out / "draft.md").write_text((out / "draft.md").read_text() + "\n" + carried + "\n\nA line of mine in the new paper, written today for it.\n")
+    _git_commit(tmp, "Ada Scientist")
+    said = _refusal(manuscript_revise, study, A(by="agent:writer"))
+    yours = [x for x in Manuscript(out).events() if x["kind"] == "version.yours"]
+    history = subprocess.run(["git", "-C", str(tmp), "log", "--format=%H", "--", "paper-drafts/STUDY-PD/draft.md"], capture_output=True, text=True).stdout.split()
+    check("0.60.1 start again: the scientist's edit to the new paper is theirs, and git's history still holds every earlier version" + (f" (said: {said[:300]})" if said else ""),
+          not said and len(yours) == 1 and yours[0]["data"]["author"] == "Ada Scientist" and len(history) >= 5)
+    prov = (out / PROVENANCE_FILE).read_text() if (out / PROVENANCE_FILE).is_file() else ""
+    rows = {ln.split(" | ")[0][2:21]: ln for ln in prov.splitlines() if ln.startswith("| ")}
+    check("0.60.1 start again (review M4): a paragraph the writer drafted in the earlier paper, carried into the new one, keeps its origin there "
+          "and is named as carried over; the scientist's new line is theirs",
+          f"{DRAFTED} (carried over from the earlier paper)" in rows.get(carried[:19], "") and YOURS in rows.get("A line of mine in t", "")
+          and "## Started again" in prov and "as Ada Scientist told the agent" in prov)
+    _git_commit(tmp, "The Writer Agent")
+    shallow = tmp / "shallow"
+    subprocess.run(["git", "clone", "-q", "--depth", "1", f"file://{tmp}", str(shallow)], capture_output=True)
+    there = Study(shallow / "studies" / "STUDY-PD")
+    said = _refusal(manuscript_revise, there, A(by="agent:writer")) if there.d.is_dir() else "no clone"
+    check("0.60.1 start again (review L2): in a shallow clone the boundary is not there, and the refusal says to fetch the whole history",
+          "git fetch --unshallow" in said)
+
+
+
+def _selftest_0601_texts(tmp: Path, check) -> None:
+    """The texts of 0.60.1: in the pages a scientist reads, the copy, the rebuild and starting a paper again are said."""
+    def text(rel: str) -> str:
+        return " ".join((FACTORY.parent / rel).read_text().split())
+    writer = text("docs/WRITER.md")
+    check("0.60.1 texts: the writer's page says how a paper starts again", "manuscript start-again" in writer)
+    check("0.60.1 texts: the scientists' page says the notebook keeps their cells and a copied repository works",
+          "keeps the cells you added" in text("docs/FOR-SCIENTISTS.md") and "copied" in text("docs/FOR-SCIENTISTS.md")
+          and "kept beside it" in text("docs/FOR-SCIENTISTS.md"))
+    check("0.60.1 texts (review L4): the writer's agent text, the skill revise-with-you and the tool's help name start-again, and the help "
+          "names readings and stands",
+          "manuscript start-again" in text("factory/agents/writer/agent.md") and "start-again" in text("factory/agents/writer/skills/revise-with-you/SKILL.md")
+          and all(w in text("tools/sf.py").split("'manuscript':")[1].split("'referee':")[0] for w in ("`start-again`", "`readings`", "`stands`")))
+
+
+ROUND_0601 = (_selftest_0601_copied, _selftest_0601_rebuild, _selftest_0601_start_again, _selftest_0601_texts)

@@ -633,6 +633,14 @@ def file_problems(f: Path, sa: dict, shown: str, figure: bool = False, written: 
     return text_problems(text, sa, f"`{shown}`", marked=not written)
 
 
+def held_out_located(sa: dict, x) -> dict:
+    """The held-out block with its paths where they are now (factory version 0.60.1, after the review): a path recorded from the exploratory
+    study's folder (`paths_from_exploration`) read from that folder, so a copy or a clone guards its own held-out data and never another
+    repository's; an absolute path in a log written before keeps today's reading."""
+    rel = [str(Path(os.path.normpath(Path(x.d).resolve() / q))) for q in sa.get("paths_from_exploration") or []]
+    return {**sa, "paths": list(sa.get("paths") or []) + rel} if rel else sa
+
+
 def held_out_present(sa: dict) -> list:
     return [str(p) for p in sa.get("paths") or [] if Path(p).exists()]
 

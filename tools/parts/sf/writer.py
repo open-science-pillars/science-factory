@@ -75,6 +75,8 @@ class Manuscript:
         the sign-off)."""
         if by is not None:
             Study.check_actor(by)
+        if kind != STARTED_AGAIN and type(self) is Manuscript and not self.events():  # after the review, H2: before a new log's first line
+            earlier_paper_gone(self.out, self)
         by = by or TOOL_ACTOR
         model = model or Study.default_model
         if str(by).startswith("agent:") and not model:
@@ -386,7 +388,7 @@ def notebook_variation(study: Study, label: str) -> dict:
         raise Refused(f"the variation \"{label}\" names no inputs (`registered.log_variation(..., inputs=[...])`, factory version 0.54.0): the tool "
                       "runs its code again on them before its record may feed a figure")
     for x in inputs:
-        f = Path(str(x.get("path") or ""))
+        f = notebook_input(study, log.parent, x.get("path"), x.get("sha256"))  # factory version 0.60.1: by its path from the notebook, or found in a copy
         if not f.is_file() or sha_file(f) != x.get("sha256"):
             raise Refused(f"the variation \"{label}\" read {f}, which is not the file it logged (its checksum differs)")
     found["record_data"] = rerun_variation(study, log.parent, found)
@@ -408,10 +410,14 @@ def rerun_variation(study: Study, folder: Path, found: dict) -> dict:
             shutil.copytree(folder, work, ignore=lambda d, names: [n for n in names if n in ("rerun", "__pycache__", "__marimo__")])
             rec = work / found["record"]["file"]
             rec.unlink(missing_ok=True)
+            helper = work / REGISTERED_FILE  # factory version 0.60.1: the helper names the study by its path from the notebook, which the
+            if helper.is_file():  # scratch copy does not keep; there it names the study where it is
+                text = re.sub(r"(?m)^STUDY = .*$", lambda _m: f"STUDY = Path({str(study.d.resolve())!r})", helper.read_text())
+                helper.write_text(re.sub(r"(?m)^TOP = (?!None).*$", lambda _m: f"TOP = Path({str(studies_top(study).resolve())!r})", text))  # review L1
             code = work / found["code"]["file"]
             try:
                 ready = sandbox.Prepared(["uv", "run"], code, scratch, pin=scripts_pin(), untrusted=[folder, study.d], mark=("SF_INSIDE_A_STEP", "notebook"))
-                ran = ready.run([str(code)], work, also_read=[str(Path(x["path"])) for x in found["inputs"]] + [str(study.d)],
+                ran = ready.run([str(code)], work, also_read=[str(notebook_input(study, folder, x.get("path"), x.get("sha256"))) for x in found["inputs"]] + [str(study.d)],
                                 never_write=[str(folder), str(study.d)])
             except sandbox.Cannot as why:
                 raise Refused(f"the variation's code was not run again: {why}")
@@ -1749,6 +1755,11 @@ def provenance_of(out: Path, md: str, facts: dict, extra: list = (), entries: li
     checked = checked_sentences(m)
     cites = [{"section": sec, "sentence": s, "sha256": sha_text(s), "origin": FROM_A_WORK, "works": ids,
               "passages": (checked.get(sha_text(s)) or {}).get("relies_on")} for sec, s, ids in citing_sentences(md, tool, entries)]
+    over = carried_over(out, m)
+    for p in units:  # after the review, M4: a unit of yours carried over from the earlier paper keeps the origin it had there
+        if p["origin"] in (YOURS, EDITED) and p["sha256"] in over:
+            p["carried_over"] = True
+            p["origin"] = over[p["sha256"]] or p["origin"]
     counts = {o: sum(1 for p in units if p["origin"] == o) for o in ORIGINS_OF_A_PARAGRAPH}
     stood = stands_said(m)
     for p in units:  # factory version 0.59.0: a drafted paragraph the scientist said stands, by its checksum
@@ -1841,6 +1852,129 @@ def ai_use_from(prov: dict, writer: str | None, model: str | None, drew_figures:
     return s
 
 
+# ---- a paper started again (factory version 0.60.1) ------------------------------------------------------------------------------------
+STARTED_AGAIN = "started.again"  # the scientist's word that the paper starts again: git's versions of draft.md before it are the earlier paper's
+
+
+def draft_in_git(out: Path, rev: str = "HEAD") -> tuple:
+    """(the repository's top, draft.md's path in it, the commits up to `rev` that hold a draft.md there, oldest first), found from the
+    nearest folder that is there (the paper's folder may be gone); (None, None, []) outside git."""
+    root = git_working_tree(out)
+    if root is None:
+        return None, None, []
+    rel = (Path(out).resolve() / "draft.md").relative_to(root.resolve()).as_posix()
+    got = git("-C", str(root), "log", "--reverse", "--format=%H", rev, "--", rel)
+    commits = [c for c in (got.stdout.split() if got is not None and got.returncode == 0 else [])
+               if (git("-C", str(root), "cat-file", "-e", f"{c}:{rel}") or subprocess.CompletedProcess([], 1)).returncode == 0]
+    return root, rel, commits
+
+
+def folder_last_state(root: Path, folder: str, rev: str = "HEAD") -> str | None:
+    """The commit that holds the paper folder's last state up to `rev` (after the review, M1): the last commit that touched its manuscript
+    log, or the one before it when that commit deleted it; None when git never held the log."""
+    log = f"{folder}/{MANUSCRIPT_LOG}"
+    got = git("-C", str(root), "rev-list", "-1", rev, "--", log)
+    c = got.stdout.strip() if got is not None and got.returncode == 0 else ""
+    if not c:
+        return None
+    if (git("-C", str(root), "cat-file", "-e", f"{c}:{log}") or subprocess.CompletedProcess([], 1)).returncode != 0:
+        parent = git("-C", str(root), "rev-parse", f"{c}^")
+        return parent.stdout.strip() if parent is not None and parent.returncode == 0 else None
+    return c
+
+
+def earlier_paper_gone(out: Path, m: Manuscript) -> None:
+    """Refused, with what to do, when a paper is begun in a folder whose manuscript log knows no version and git holds versions of its
+    draft.md from before, and the scientist has not said to start again: those versions would otherwise be read as theirs. Asked by
+    `Manuscript.append` before the first line of a manuscript log (after the review, H2), and by `paper-draft` before it writes anything."""
+    if m.versions() or m.last(STARTED_AGAIN):
+        return
+    root, rel, commits = draft_in_git(out)
+    if commits:
+        folder = Path(rel).parent.as_posix()
+        state = folder_last_state(root, folder) or commits[-1]
+        raise Refused(f"{out.name}'s paper was here before: git holds {len(commits)} version(s) of {rel}, and no manuscript log here records a "
+                      "version of this paper or the scientist's word that it starts again. To go on with that paper, put the folder back as it "
+                      f"last stood (`git checkout {state[:12]} -- {folder}`). To start a new paper, tell the agent; the writer records the "
+                      "scientist's word first (`sf.py manuscript start-again --told-by <their name> --in-words \"<what they said>\"`), and the "
+                      "versions before it are no longer read as theirs. Nothing is deleted from git's history either way. Nothing was written")
+
+
+def manuscript_start_again(study: Study, a) -> None:
+    """The scientist's word that the paper starts again, told to the agent and recorded in their words as the first event of the new
+    manuscript log, with the commit the repository stood at: git's versions of draft.md up to that commit are the earlier paper's, kept in
+    git's history, and are not read as the scientist's for the new paper. The earlier paper's folder is deleted in git first, by a person."""
+    out, m, model = manuscript_of(study, a)
+    told_by, in_words = told_words(a)
+    if not told_by:
+        raise Refused("starting the paper again is the scientist's word, told to the agent: give it with --told-by and --in-words")
+    if m.events():
+        raise Refused(f"the paper's folder {out} still holds its manuscript log, so the paper has not been taken away: the scientist deletes the "
+                      "folder in git and commits that (theirs to do; git's history keeps every version); then their word is recorded. Nothing was written")
+    if (out / "draft.md").is_file():  # after the review, H3: the next draft would be written over it
+        raise Refused(f"{out / 'draft.md'} is there, and the new paper's first draft would be written over it: ask the scientist to move it out "
+                      "of the folder. Once the new draft is written they paste what they want to keep into it and commit it, where git records it as "
+                      "theirs. Nothing was written")
+    root, rel, commits = draft_in_git(out)
+    if not commits:
+        raise Refused("git holds no earlier version of this paper's draft, so there is nothing to start again from: draft it (`sf.py paper-draft`). "
+                      "Nothing was written")
+    head = git("-C", str(root), "rev-parse", "HEAD")
+    m.append(a.by, model, STARTED_AGAIN, {"told_by": told_by, "said": in_words, "standing": TOLD, "after_commit": head.stdout.strip(),
+                                          "earlier_versions": len(commits)})
+    print(f"the paper starts again, as {told_by} told the agent (standing: {TOLD}). The {len(commits)} earlier version(s) of {rel} stay in git's "
+          "history and are not read as the scientist's for this paper; a paragraph of the earlier paper carried into this one keeps the origin "
+          f"it had there. Next: `sf.py paper-draft --study {study.d} --by agent:writer --model <your model>`.")
+
+
+def started_again_words(m: Manuscript, prov: dict) -> str:
+    """For provenance.md and the notes for the authors: that the paper was started again, on whose word, and each unit carried over from
+    the earlier paper with the origin it keeps (after the review, M4); "" for a paper not started again."""
+    again = m.last(STARTED_AGAIN)
+    if not again:
+        return ""
+    over = [p for p in prov.get("paragraphs") or [] if p.get("carried_over")]
+    return ("## Started again\n\n" + f"This paper was started again on {utc_minute(again['at'])}, as {again['data'].get('told_by')} told the agent "
+            f"(\"{again['data'].get('said')}\"). " + (f"{len(over)} part(s) of it stood in the earlier paper and keep the origin they had there, "
+            "so the Use of AI statement counts them as such:\n\n" + "\n".join(f"- {' '.join(p['text'].split()[:10])}... ({p['section'] or 'the head'}: "
+            f"{p['origin']})" for p in over) if over else "No part of it stood in the earlier paper.") + "\n\n")
+
+
+def carried_over(out: Path, m: Manuscript) -> dict:
+    """{a unit's checksum: its origin in the earlier paper, or None}: each unit that stood in a version of draft.md before the scientist's
+    word that the paper starts again (after the review, M4). Its origin is the earlier paper's last provenance where git holds its
+    manuscript log; {} for a paper not started again."""
+    again = m.last(STARTED_AGAIN)
+    if not again or not again["data"].get("after_commit"):
+        return {}
+    boundary = again["data"]["after_commit"]
+    root, rel, commits = draft_in_git(out, boundary)
+    if root is None:
+        return {}
+    got = {}
+    for c in commits:
+        shown = git("-C", str(root), "show", f"{c}:{rel}")
+        for u in md_units(shown.stdout if shown is not None and shown.returncode == 0 else ""):
+            got.setdefault(sha_text(norm(u["text"])), None)
+    folder = Path(rel).parent.as_posix()
+    state = folder_last_state(root, folder, boundary)
+
+    def at_state(path: str) -> str:
+        shown = git("-C", str(root), "show", f"{state}:{folder}/{path}") if state else None
+        return shown.stdout if shown is not None and shown.returncode == 0 else ""
+    first, last = {}, {}
+    for line in at_state(MANUSCRIPT_LOG).splitlines():
+        with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError):
+            e = json.loads(line)
+            if e.get("kind") in ("written", "skeleton", "version.yours"):  # the version a unit first stood in: the writer's or theirs
+                for u in md_units(at_state(e["data"]["saved"])):
+                    origin = YOURS if e["kind"] == "version.yours" else DRAFTED_FROM_READINGS if u["section"] in YOUR_SECTIONS else DRAFTED
+                    first.setdefault(sha_text(norm(u["text"])), origin)
+            elif e.get("kind") == "provenance":  # the earlier paper's last word on each unit's origin
+                last.update({p["sha256"]: p.get("origin") for p in e["data"]["paragraphs"]})
+    return {k: last.get(k) or first.get(k) for k in got}
+
+
 def sync_your_versions(study: Study, out: Path, m: Manuscript, by: str, model) -> list:
     """Your versions of draft.md, found in git: each commit whose draft is no version the log knows is recorded as yours, with git's
     author, committer, time and whether the commit is signed, and kept in versions/. Refused while draft.md holds an edit git does not,
@@ -1862,7 +1996,16 @@ def sync_your_versions(study: Study, out: Path, m: Manuscript, by: str, model) -
         return []
     root = Path(top.stdout.strip())
     rel = draft.resolve().relative_to(root.resolve()).as_posix()
-    got = git("-C", str(root), "log", "--reverse", "--format=%H%x09%an%x09%aI%x09%cn%x09%G?", "--", rel)
+    again = m.last(STARTED_AGAIN)  # factory version 0.60.1: a paper started again reads only the commits after the scientist's word
+    since = [f"{again['data']['after_commit']}..HEAD"] if again and again["data"].get("after_commit") else []
+    got = git("-C", str(root), "log", "--reverse", "--format=%H%x09%an%x09%aI%x09%cn%x09%G?", *since, "--", rel)
+    if since and (got is None or got.returncode != 0):  # after the review, L2: a shallow clone, or a history rewritten
+        shallow = git("-C", str(root), "rev-parse", "--is-shallow-repository")
+        raise Refused(f"the paper was started again after commit {since[0][:12]}, which this repository does not hold, so the tool cannot tell your "
+                      "versions from the earlier paper's. " + ("This is a shallow clone: fetch the whole history (`git fetch --unshallow`) and run this "
+                      "again." if shallow is not None and shallow.stdout.strip() == "true" else "The history was rewritten (a squash or a rebase): "
+                      "fetch the history that holds it from where it was pushed, or start the paper again here (move the folder aside, delete it "
+                      "in git, and record your word again).") + " Nothing was recorded")
     found = []
     for line in (got.stdout.splitlines() if got is not None and got.returncode == 0 else []):
         commit, author, at, committer, signed = (line.split("\t") + ["", "", "", ""])[:5]
@@ -2278,7 +2421,7 @@ def manuscript_revise(study: Study, a) -> None:
     prov = provenance_of(out, md, facts, entries=study_library(study))
     writer = next((e for e in reversed(m.versions()) if e["kind"] == "written"), None)
     statement = ai_use_from(prov, (writer or {}).get("by", "")[6:] or None, (writer or {}).get("model"), None, read_in_words(facts.get("literature")))
-    rows = [f"| {' '.join(p['text'].split()[:10])}... | {p['section']} | {p['origin']} | "
+    rows = [f"| {' '.join(p['text'].split()[:10])}... | {p['section']} | {p['origin']}{' (carried over from the earlier paper)' if p.get('carried_over') else ''} | "
             + (p.get("author") or p.get("by") or "") + f" | {utc_minute(p.get('at'))} | " + ", ".join(p.get("facts") or []) + " |" for p in prov["paragraphs"]]
     rows += [f"| {' '.join(c['sentence'].split()[:10])}... | {c['section']} | {FROM_A_WORK} | {', '.join(c['works'])} | | "
              + (", ".join(f"{k} {v}" for k, v in (c["passages"] or {}).items()) or "passage not yet checked") + " |" for c in prov["sentences"]]
@@ -2288,7 +2431,8 @@ def manuscript_revise(study: Study, a) -> None:
                                        + "\n".join(rows) + "\n\n## Counts by origin\n\n" + f"Of {len(prov['paragraphs'])} parts of the prose (the title, "
                                        "paragraphs, key points, list items and captions, outside the sections the tool writes from the record): "
                                        + ", ".join(f"{v} {k}" for k, v in prov["counts"].items()) + f". {len(prov['sentences'])} sentence(s) credit a "
-                                       f"work, {prov['checked']} checked against their passages by the writer.\n\n## The AI-use statement these give\n\n{statement}\n")
+                                       f"work, {prov['checked']} checked against their passages by the writer.\n\n" + started_again_words(m, prov)
+                                       + f"## The AI-use statement these give\n\n{statement}\n")
     m.append(a.by, model, "provenance", {"draft_sha": sha_file(out / "draft.md"), "counts": prov["counts"], "cites": len(prov["sentences"]),
                                          "checked": prov["checked"], "paragraphs": [{k: p.get(k) for k in ("sha256", "section", "origin", "author", "by", "at", "facts")}
                                                                                      for p in prov["paragraphs"]]})
@@ -2341,12 +2485,12 @@ def manuscript_check_log(study: Study, a) -> None:
 def cmd_manuscript(study: Study, a) -> None:
     {"place": manuscript_place, "figures": manuscript_figures, "draw": manuscript_draw, "check-citations": manuscript_check_citations,
      "revise": manuscript_revise, "respond": manuscript_respond, "check-log": manuscript_check_log, "stands": manuscript_stands,
-     "readings": lambda s, x: manuscript_readings(s, x)}[a.what](study, a)  # readings: tools/parts/sf/routine.py, which is read after this file
+     "readings": lambda s, x: manuscript_readings(s, x), "start-again": manuscript_start_again}[a.what](study, a)  # readings: tools/parts/sf/routine.py, which is read after this file
 
 
 def build_manuscript_parser(p, by_help: str, settings_set: tuple) -> None:
-    """`sf.py manuscript place|figures|draw|check-citations|revise|respond|readings|stands|check-log`, under the parser sf.py made for `manuscript`."""
-    msub = p.add_subparsers(dest="what", required=True, metavar="<place|figures|draw|check-citations|revise|respond|readings|stands|check-log>")
+    """`sf.py manuscript place|figures|draw|check-citations|revise|respond|readings|stands|start-again|check-log`, under the parser sf.py made for `manuscript`."""
+    msub = p.add_subparsers(dest="what", required=True, metavar="<place|figures|draw|check-citations|revise|respond|readings|stands|start-again|check-log>")
 
     def common_args(q, acts=True):
         q.add_argument("--study", required=True, help="the study directory")
@@ -2399,6 +2543,10 @@ def build_manuscript_parser(p, by_help: str, settings_set: tuple) -> None:
     common_args(q)
     q.add_argument("--section", required=True, help="Introduction or Discussion")
     told(q, "word that the section stands")
+    q = msub.add_parser("start-again", allow_abbrev=False, description="the scientist's word that the paper starts again (factory version 0.60.1), "
+                                                                       "recorded as they told the agent, after the earlier paper's folder was deleted in git")
+    common_args(q)
+    told(q, "word that the paper starts again")
     q = msub.add_parser("check-log", allow_abbrev=False, description="the manuscript log checked: every line chained by hash")
     common_args(q, acts=False)
 
