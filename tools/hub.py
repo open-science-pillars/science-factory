@@ -454,9 +454,9 @@ ACT_PATHS = {"registration-request-not-merged": "registration-request/EVIDENCE.m
 def waits_on(item: dict, group: dict, mem: dict, rules: list | None, assignees: dict) -> tuple:
     """(the logins an item waits on, where that came from): the member's CODEOWNERS for the registration, the sign-off and knowledge
     drafts; else the tracking issue's assignees where the member's workflow knew them; else the member's people in hub.yaml. An item
-    for an agent or a data release waits on no person."""
+    for an agent, a data release or the calendar (a forecast before its scoring date) waits on no person."""
     who = str(item.get("who") or "")
-    if who.startswith("agent:") or who == "a data release":
+    if who.startswith("agent:") or who in ("a data release", "the calendar"):
         return [], f"no person: it waits on {who}"
     path = None
     if item["what"] in ACT_PATHS:

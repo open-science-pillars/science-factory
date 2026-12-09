@@ -143,6 +143,33 @@ def selftest() -> int:
         finally:
             sf.TODAY = None
 
+        # a forecast (factory version 0.62.0): it waits on the calendar, not on a person, until its scoring date; then on the coordinating agent
+        try:
+            sf.TODAY = "2026-12-09"
+            wsf = tmp / "wsf"
+            (wsf / "studies").mkdir(parents=True)
+            (wsf / "tracking-issues.yaml").write_text("studies/FORECAST: 5\n")
+            fc = sf._forecast_study(wsf / "studies", "FORECAST")
+            sf._to_registration(fc)
+            sf.TODAY = "2032-01-14"
+            w = waiting([wsf], sf.FACTORY)
+            got = [i for gr in w["groups"] if gr["path"] == "studies/FORECAST" for i in gr["items"]]
+            check("0.62 a registered forecast before its scoring date waits on the calendar, until that day, and on no person: the heading "
+                  "counts it as on nobody and its tracking issue is not waiting on a person (no label)",
+                  [i["what"] for i in got] == ["waiting-on-the-calendar"] and got[0]["who"] == "the calendar"
+                  and got[0]["details"]["scoring_date"] == "2032-01-15" and "2032-01-15" in got[0]["wanted"]
+                  and "What waits, and on whom: 1 item(s), 0 on a person" in in_words(w) and w["tracking_issues"][0]["waiting"] is False)
+            sf.TODAY = "2032-01-15"
+            got = [i for gr in waiting([wsf], sf.FACTORY)["groups"] if gr["path"] == "studies/FORECAST" for i in gr["items"]]
+            check("0.62 and leaves the calendar on the scoring date: the item stays, for the coordinating agent to unblind it once",
+                  [i["what"] for i in got] == ["scoring-date-come"] and got[0]["who"] == "agent:coordinating"
+                  and "the scoring date has come: unblind the held-out data once" in got[0]["wanted"] and "unblind" in got[0]["next_step"]["command"])
+            sf.cmd_unblind(fc, A(test="held-out", by="agent:coordinating"))
+            check("0.62 and leaves the list once it is scored",
+                  not [i for gr in waiting([wsf], sf.FACTORY)["groups"] if gr["path"] == "studies/FORECAST" for i in gr["items"]])
+        finally:
+            sf.TODAY = None
+
         # a merge found, not verified; and verified
         if shutil.which("git"):
             repo = tmp / "repo"

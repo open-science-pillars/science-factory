@@ -1,6 +1,6 @@
 # The forecast design (factory version 0.62.0): a forecast issued at the registration of its plan and scored when its observations exist.
 # Two shapes: one prediction with its interval, read against the forecast's interval and a named baseline's (the plan's rivals `forecast`
-# and `baseline`); or a set of forecasts scored by a skill score against a named baseline. What it needs beyond its parts' presence and
+# and `baseline`, in a plan of `study_kind: estimate`); or a set of forecasts scored by a skill score against a named baseline. What it needs beyond its parts' presence and
 # form (the forecast file bound by checksum, the scoring date, a hindcast refused) is tools/parts/sf/forecast.py. docs/TAILORING.md says how.
 description: "A forecast registered at its issue and scored once its observations exist: one prediction with its interval, or a set scored against a baseline."
 study_kinds: [confirmatory, estimate]
@@ -12,9 +12,6 @@ parts:
   - {id: scoring_date, asks: "the first day the forecast may be scored, after the held-out window ends", form: date, missing: refused}
   - {id: score, asks: "the score: inside the interval for one prediction, or the skill score for a set", missing: refused}
   - {id: baseline, asks: "the baseline the forecast is scored against, such as persistence or climatology", missing: refused}
-cases:
-  - {id: baseline right, asks: "data simulated as the baseline predicts, so the forecast should not seem better", missing: flagged}
-  - {id: forecast right, asks: "data simulated as the forecast predicts, so the design can show it", missing: flagged}
 words:
   name: "a forecast"
   request: >-

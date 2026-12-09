@@ -971,8 +971,8 @@ def registration_evidence(study: Study, a) -> dict:
     for ln in same + [ln for ln in on_record if ln not in same][-20:]:
         say(("  SAME SUBJECT  " if ln in same else "  ") + json.dumps(ln, sort_keys=True))
     if forecast:
-        say(f"the forecast, issued at this registration on {forecast['issued']}: {forecast['file']} (sha256 {str(forecast['sha256'])[:16]}), "
-            f"scored on or after {forecast['scoring_date']}")
+        say(f"the forecast, issued on the day this plan is registered: {forecast['file']} (bound above with the code), scored on or after "
+            f"{forecast['scoring_date']}")
     data = {"plan_sha": psha, "code": code, "output-records": bound, "after_unblinding": after_unblinding, "request": request,
             "uv_environments": environments,
             "definition": {k: definition[k] for k in ("path", "sha256", "files", "version", "models", "skills", "knowledge", "tools")},
@@ -1074,7 +1074,7 @@ def registration_summary(study: Study, got: dict, factory: Path) -> list:
     out += ["", "## What is published", ""] + (published_in_words(plan, study) if plan.get("published") else [
         "The plan cites no published work (`published`), and nothing says whether any was searched for. Ask what is known before you approve."])
     out += ["", "## The rivals the plan names", ""] + rivals_in_words(plan, got.get("rivals"), study)
-    out += ["", "## The study's design", ""] + design_in_words(plan, got.get("design_cases"), study) + forecast_in_words(plan, got, study)
+    out += ["", "## The study's design", ""] + design_in_words(plan, got.get("design_cases"), study) + forecast_in_words(got, study)
     out += ["", "## What would count for and against (the plan's rules)", ""] + ["    " + ln for ln in got["shown"]] + [""]
     out += ["## The settings that touch the science, frozen at the registration", ""] + frozen_in_words(d.get("settings")) + [""]
     out += ["## The held-out data that will check the idea, and why it was chosen", ""]
@@ -1358,9 +1358,10 @@ def request_problems(study: Study, act: str, factory: Path, merged: dict | None 
         return ["the evidence summary (EVIDENCE.md) is not the one the manifest names: it was edited after the request was prepared"]
     plan = checked_plan(study)
     carried = carried_settings_problems(study, asked, text, factory)
+    late = forecast_request_problem(study, plan) if act == "registration" else None  # a forecast overtaken by its window (0.62.0)
     with settings_of_the_request(study, asked):
         here = manifest_now(study, plan, study.events(), factory, act)
-    return carried + manifest_difference({k: v for k, v in asked.items() if k in here and k not in skip}, here)
+    return ([late] if late else []) + carried + manifest_difference({k: v for k, v in asked.items() if k in here and k not in skip}, here)
 
 
 @contextlib.contextmanager
