@@ -99,6 +99,12 @@ model_may_already_know: "The gauge's record is public, so the model may know rou
 #                                 #   wholly outside the range), or still standing. Left out, the registration request says that the
 #                                 #   plan names no rival.
 
+# design: gauge-check             # for people, checked (factory version 0.61.0): the study's design, a file of factory/designs/ or an
+# design_parts:                   #   item of `designs` in the group's or the study's settings (docs/TAILORING.md). Its parts, each
+#   product: "The altimetry product, version 5.1."   # by its id, are stated here: a part the design refuses without is refused
+#   conditions: [coastal, open ocean]                 #   when missing, one it flags is asked of the person in the request. Left
+#                                 #   out, the plan has no named design and is checked as before.
+
 roots:                            # optional: short names for folders outside the study, each a path
   lab: ../../../my-lab-repository #   relative to this study directory; use them as {lab}/...
 

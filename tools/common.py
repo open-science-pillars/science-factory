@@ -952,3 +952,135 @@ def routine_problems(spec, where: str = "the routine") -> list:
     if b.get("on_failure") not in ROUTINE_ON_FAILURE:
         p.append(f"{where}, bounds: `on_failure` is {ROUTINE_ON_FAILURE[0]}: after a second refusal the run waits for the person, and nothing else")
     return p
+
+
+# ---------------------------------------------------------------- study designs (factory version 0.61.0)
+# A study's design is data, not code: a small file of the factory, designs/<name>.yaml, or an item of the settings key `designs`
+# (tools/settings.py), set in the group's layer or the study's. A plan names its design (`design: <name>`) and states its parts
+# (`design_parts`); a plan that names none is checked as before. A design says (a) the parts a plan of it must state beyond the
+# usual, each refused when missing or flagged for the person who approves the registration; (b) the cases its simulation study is
+# expected to hold, by the names the output record gives in `computed_over`; (c) the field's words for the request to register and
+# the result page; (d) the paper genre it suggests. Its form is held here, by the study tool and by the validator alike.
+# `study_kind` stays what it is: how a result is reported (a test or an estimate).
+DESIGNS_FOLDER = "designs"
+DESIGNS_KEY = "designs"  # the settings key a group's or a study's own designs are listed under
+DESIGN_KEYS = ("description", "study_kinds", "parts", "cases", "words", "genre")
+DESIGN_PART_KEYS = ("id", "asks", "form", "missing")
+DESIGN_CASE_KEYS = ("id", "asks", "missing")
+DESIGN_WORDS_KEYS = ("name", "request", "result_page")
+DESIGN_PAGE_KEYS = ("supported", "refuted", "inconclusive", "estimate")  # the verdict's words on the result page, and an estimate's
+DESIGN_MISSING = ("refused", "flagged")
+DESIGN_FORMS = {"text": "words, a sentence or more", "list": "a list of one item or more, each words", "date": "a date, YYYY-MM-DD",
+                "number": "a number"}
+DESIGN_STUDY_KINDS = ("confirmatory", "estimate", "system_trial")  # sf.py's STUDY_KINDS; its self-test holds the two to the same names
+DESIGN_NAME = ROUTINE_NAME
+DESIGN_PART_ID = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+DESIGN_PARTS_MAX, DESIGN_CASES_MAX = 12, 8
+DESIGN_WORD_BOUNDS = {"description": (3, 40), "asks": (2, 40), "name": (1, 6), "request": (5, 120), "verdict": (1, 12), "estimate": (3, 25)}
+
+
+def design_name_words(n, bounds) -> bool:
+    return isinstance(n, str) and bounds[0] <= len(n.split()) <= bounds[1]
+
+
+def design_value_problem(form: str, v) -> str | None:
+    """Why a value a plan gives a design's part is not of the part's form, in words; None when it is."""
+    if form == "list":
+        ok = isinstance(v, list) and bool(v) and all(isinstance(x, str) and x.strip() for x in v)
+    elif form == "date":
+        ok = isinstance(v, dt.date) or (isinstance(v, str) and bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", v.strip())))
+        if ok and isinstance(v, str):
+            try:
+                dt.date.fromisoformat(v.strip())
+            except ValueError:
+                ok = False
+    elif form == "number":
+        ok = isinstance(v, (int, float)) and not isinstance(v, bool)
+    else:
+        ok = isinstance(v, str) and bool(v.strip())
+    return None if ok else DESIGN_FORMS.get(form, DESIGN_FORMS["text"])
+
+
+def design_problems(spec, where: str = "the design", named: bool = False) -> list:
+    """Every way a design is not one, in words: an unknown key, a part or a case without its id, its words or whether it is refused or
+    flagged when missing, a part's form the tool does not know, words for the result page with a digit in them (the page's numbers are
+    the output record's alone), a genre the paper draft does not know. A design in a file is named by its path, and one in the settings
+    by its `name` (`named`)."""
+    if not isinstance(spec, dict):
+        return [f"{where}: is a mapping with {', '.join(DESIGN_KEYS)}" + (" and its `name`" if named else "")]
+    spec = dict(spec)
+    p = []
+    if named:
+        name = spec.pop("name", None)
+        if not isinstance(name, str) or not DESIGN_NAME.match(name):
+            p.append(f"{where}: `name` is the design's name, lower case words joined by hyphens (the plan's `design` names it)")
+    elif "name" in spec:
+        p.append(f"{where}: carries a `name`; a design in the factory is named by its file, and nothing in the file can change it")
+        spec.pop("name")
+    p += [f"{where}: the key `{k}` is not one a design has (known: {', '.join(DESIGN_KEYS)})" for k in spec if k not in DESIGN_KEYS]
+    if not design_name_words(spec.get("description"), DESIGN_WORD_BOUNDS["description"]):
+        p.append(f"{where}: `description` says in one sentence what kind of study this is "
+                 f"({DESIGN_WORD_BOUNDS['description'][0]} to {DESIGN_WORD_BOUNDS['description'][1]} words)")
+    kinds = spec.get("study_kinds")
+    if kinds is not None and not (isinstance(kinds, list) and kinds and all(k in DESIGN_STUDY_KINDS for k in kinds) and len(set(kinds)) == len(kinds)):
+        p.append(f"{where}: `study_kinds` is a list of the kinds of plan the design is for, each once ({', '.join(DESIGN_STUDY_KINDS)}); "
+                 "left out, any")
+    for key, keys, idrx, idwords, most in (("parts", DESIGN_PART_KEYS, DESIGN_PART_ID, "a key of the plan's `design_parts` (lower case "
+                                            "letters, digits and _, starting with a letter)", DESIGN_PARTS_MAX),
+                                           ("cases", DESIGN_CASE_KEYS, None, "the name of a case as the simulation study's output record "
+                                            "gives it in `computed_over`", DESIGN_CASES_MAX)):
+        items = spec.get(key, [])
+        if not isinstance(items, list):
+            p.append(f"{where}: `{key}` is a list (left out, none)")
+            continue
+        if len(items) > most:
+            p.append(f"{where}: `{key}` holds {len(items)}, and a design holds at most {most}")
+        seen = set()
+        for n, it in enumerate(items, 1):
+            at = f"{where}, {key[:-1]} {n}"
+            if not isinstance(it, dict):
+                p.append(f"{at}: is a mapping ({', '.join(keys)})")
+                continue
+            p += [f"{at}: the key `{k}` is not one a {key[:-1]} has (known: {', '.join(keys)})" for k in it if k not in keys]
+            i = it.get("id")
+            ok = isinstance(i, str) and (idrx.match(i) if idrx else (bool(i.strip()) and len(i) <= 60))
+            if not ok:
+                p.append(f"{at}: `id` is {idwords}")
+            elif " ".join(str(i).casefold().split()) in seen:
+                p.append(f"{at}: the id `{i}` is used twice")
+            else:
+                seen.add(" ".join(str(i).casefold().split()))
+            if not design_name_words(it.get("asks"), DESIGN_WORD_BOUNDS["asks"]):
+                p.append(f"{at}: `asks` says in words what the plan states (or what the case puts in), for the person who reads the request")
+            if it.get("missing") not in DESIGN_MISSING:
+                p.append(f"{at}: `missing` is refused (the tool refuses a plan without it) or flagged (the request asks the person)")
+            if key == "parts" and it.get("form", "text") not in DESIGN_FORMS:
+                p.append(f"{at}: `form` is one of {', '.join(DESIGN_FORMS)} (left out, text)")
+    w = spec.get("words")
+    if not isinstance(w, dict):
+        p.append(f"{where}: `words` is a mapping: `name` (the design in a phrase), `request` (a paragraph for the request to register), "
+                 "and `result_page` (optional)")
+    else:
+        p += [f"{where}, words: the key `{k}` is not one a design's words have (known: {', '.join(DESIGN_WORDS_KEYS)})" for k in w if k not in DESIGN_WORDS_KEYS]
+        if not design_name_words(w.get("name"), DESIGN_WORD_BOUNDS["name"]):
+            p.append(f"{where}, words: `name` is the design in a phrase, as a person says it (a validation)")
+        if not design_name_words(w.get("request"), DESIGN_WORD_BOUNDS["request"]):
+            p.append(f"{where}, words: `request` is a paragraph the request to register shows under the design's heading "
+                     f"({DESIGN_WORD_BOUNDS['request'][0]} to {DESIGN_WORD_BOUNDS['request'][1]} words)")
+        page = w.get("result_page", {})
+        if not isinstance(page, dict):
+            p.append(f"{where}, words: `result_page` is a mapping of {', '.join(DESIGN_PAGE_KEYS)}, each words")
+        else:
+            p += [f"{where}, words.result_page: the key `{k}` is not one the page reads (known: {', '.join(DESIGN_PAGE_KEYS)})" for k in page if k not in DESIGN_PAGE_KEYS]
+            for k in DESIGN_PAGE_KEYS:
+                if k not in page:
+                    continue
+                v = page[k]
+                bounds = DESIGN_WORD_BOUNDS["estimate" if k == "estimate" else "verdict"]
+                if not design_name_words(v, bounds):
+                    p.append(f"{where}, words.result_page: `{k}` is words ({bounds[0]} to {bounds[1]})")
+                elif re.search(r"\d", v):
+                    p.append(f"{where}, words.result_page: `{k}` holds a digit, and every number on the result page is the output record's")
+    if "genre" in spec and spec["genre"] is not None and spec["genre"] not in GENRES:
+        p.append(f"{where}: `genre` is one the paper draft knows ({', '.join(GENRES)}), or left out")
+    return p

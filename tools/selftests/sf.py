@@ -3691,6 +3691,18 @@ def selftest() -> int:
                 fn(Path(t).resolve(), check)
             except Exception as e:  # noqa: BLE001
                 check(f"0.60 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+    for fn in globals().get("ROUND_061", ()):  # factory version 0.61.0: study designs as data
+        kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                fn(Path(t).resolve(), check)
+            except Exception as e:  # noqa: BLE001
+                check(f"0.61 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+            finally:
+                if kept_home is None:
+                    os.environ.pop("SCIENCE_FACTORY_HOME", None)
+                else:
+                    os.environ["SCIENCE_FACTORY_HOME"] = kept_home
     for fn in globals().get("ROUND_052", ()):  # factory version 0.52.0: settings in layers
         kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -10659,3 +10671,217 @@ def _selftest_060_texts(tmp: Path, check) -> None:
 
 
 ROUND_060 = (_selftest_060_plan, _selftest_060_table, _selftest_060_page, _selftest_060_top, _selftest_060_texts)
+
+
+# ---- factory version 0.61.0: study designs as data ---------------------------------------------------------------------------------
+# A fixture design, the only one stage 1 has: the factory ships none yet. It is written into a copy of the factory (designs/trial.yaml),
+# or listed under `designs` in a layer of the settings, and a study is pointed at that copy.
+TRIAL_DESIGN = {
+    "description": "A fixture design for the self-test: a gain checked against a reference record.",
+    "study_kinds": ["estimate"],
+    "parts": [{"id": "product", "asks": "the product and its version", "missing": "refused"},
+              {"id": "reference", "asks": "the reference and its own uncertainty", "missing": "refused"},
+              {"id": "conditions", "asks": "the conditions reported separately", "form": "list", "missing": "flagged"},
+              {"id": "fixed_on", "asks": "the date the match-up rule was fixed", "form": "date", "missing": "flagged"}],
+    "cases": [{"id": "Reference error", "asks": "a known error in the reference put in", "missing": "refused"},
+              {"id": "representativeness", "asks": "a point value set against an area's mean", "missing": "flagged"}],
+    "words": {"name": "a fixture trial", "request": "A fixture trial checks a gain against a reference record whose own error is known.",
+              "result_page": {"estimate": "an estimate against the reference, with no verdict"}},
+    "genre": "trend-detection-letter"}
+DESIGN_TOY = RIVALS_TOY.replace('"computed_over": ["kind", "edge-low", "edge-high", "far"]',
+                                '"computed_over": (json.loads((here / "cases.json").read_text()) if (here / "cases.json").exists() else ["kind", "far"])')
+DESIGN_PARTS = {"product": "The gain record, version 2.", "reference": "The reference record, with its own error of 0.01.",
+                "conditions": ["cold days", "warm days"]}
+
+
+def _design_factory(tmp: Path, name: str, design=None, where: str = "factory") -> Path:
+    """A copy of the factory with the fixture design in its designs/ folder, or listed in the group's or the study's settings."""
+    fac = _settings_repo(tmp, name)
+    body = copy_of(design or TRIAL_DESIGN)
+    if where == "factory":
+        (fac / "designs").mkdir()
+        (fac / "designs" / "trial.yaml").write_text(yaml.safe_dump(body, sort_keys=False))
+    elif where == "group":
+        _layer(fac.parent / "group-settings.yaml", {"designs": [{"name": "trial", **body}]})
+    else:
+        _layer(fac / ("settings.local.yaml" if where == "personal" else "settings.yaml"), {"designs": [{"name": "trial", **body}]})
+    return fac
+
+
+def _design_study(tmp: Path, name: str, fac: Path, parts=None, cases=None, design: str | None = "trial") -> Study:
+    study = _rivals_study(tmp, name, rivals=False)
+    study.factory = fac
+    (study.d / "toy.py").write_text(DESIGN_TOY)
+    (study.d / "cases.json").write_text(json.dumps(cases if cases is not None else ["kind", "reference error", "Representativeness"]))
+    plan = study.plan()
+    if design:
+        plan["design"] = design
+        plan["design_parts"] = copy_of(DESIGN_PARTS if parts is None else parts)
+    study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    return study
+
+
+def _selftest_061_plan(tmp: Path, check) -> None:
+    """Designs (0.61.0), the plan check: a plan with no design is as before; `design_parts` without a design, an unknown design (with the
+    known ones listed), an unknown part, a part of the wrong form, a refused part missing and a kind the design is not for are refused; a
+    flagged part missing is a note of check-plan, which names the cases the simulation study should hold; a malformed design is refused
+    by the plan check and by the validator."""
+    fac = _design_factory(tmp, "ds-plan")
+
+    def problems(change=lambda p: None) -> str:
+        study = _design_study(tmp, f"ds-plan-{len(list(tmp.iterdir()))}", fac)
+        plan = study.plan()
+        change(plan)
+        study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+        return "; ".join(check_plan(study.plan(), study))
+    plain = _design_study(tmp, "ds-plain", fac, design=None)
+    check("0.61 plan: a plan that names no design passes as before, and check-plan says nothing of designs",
+          check_plan(plain.plan(), plain) == [] and design_notes(plain.plan(), plain) == [])
+    check("0.61 plan: a plan of the fixture design with its parts passes the plan check", problems() == "")
+    check("0.61 plan: `design_parts` without `design` is refused", "it needs `design`" in problems(lambda p: p.pop("design")))
+    said = problems(lambda p: p.update(design="validation"))
+    check(f"0.61 plan: an unknown design is refused with the list of known ones ({said[:140]})",
+          "`validation` is not a design this factory knows" in said and "the known designs are `trial` (the factory)" in said)
+    check("0.61 plan: a part the design does not have is refused, naming its parts",
+          "`design_parts.version`: not a part of the design `trial` (its parts: product, reference, conditions, fixed_on)" in problems(
+              lambda p: p["design_parts"].update(version="2")))
+    check("0.61 plan: a part of the wrong form is refused (a list given as words, a date that is not one)",
+          "`design_parts.conditions`: the conditions reported separately, as a list" in problems(lambda p: p["design_parts"].update(conditions="cold days"))
+          and "`design_parts.fixed_on`" in problems(lambda p: p["design_parts"].update(fixed_on="2026-13-40"))
+          and problems(lambda p: p["design_parts"].update(fixed_on="2026-12-01")) == "")
+    check("0.61 plan: a part the design refuses without is refused when missing; a flagged part is not",
+          "`design_parts.reference`: missing; the design `trial` asks for the reference and its own uncertainty" in problems(lambda p: p["design_parts"].pop("reference"))
+          and problems(lambda p: p["design_parts"].pop("conditions")) == "")
+    check("0.61 plan: a plan of a kind the design is not for is refused",
+          "`study_kind`: the design `trial` is for a plan of kind estimate, and this plan's is confirmatory" in "; ".join(
+              design_plan_problems(dict(plain.plan(), study_kind="confirmatory", design="trial", design_parts=copy_of(DESIGN_PARTS)), plain)))
+    study = _design_study(tmp, "ds-notes", fac, parts={k: v for k, v in DESIGN_PARTS.items() if k != "conditions"})
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        cmd_check_plan(study, A(by="agent:analyst"))
+    out = buf.getvalue()
+    check("0.61 plan: check-plan notes each flagged part not stated and the cases the design expects its simulation study to name",
+          "plan check: note: the design `trial` asks for the conditions reported separately (`design_parts.conditions`); the plan does not state it" in out
+          and "the request to register will ask the person who approves" in out
+          and "plan check: note: the design `trial` expects its simulation study to name these cases in `computed_over`: \"Reference error\"" in out)
+    bad = copy_of(TRIAL_DESIGN)
+    bad["parts"][0]["missing"] = "sometimes"
+    bad["checks"] = ["a"]
+    bad["words"]["result_page"] = {"refuted": "fails by 2 mm"}
+    bfac = _design_factory(tmp, "ds-bad", design=bad)
+    said = "; ".join(check_plan(_design_study(tmp, "ds-bad-study", bfac).plan(), _design_study(tmp, "ds-bad-study-2", bfac)))
+    found = definition_tool().validate(bfac)[0]
+    check(f"0.61 plan: a malformed design is refused by the plan check and the validator, each problem said ({said[:120]})",
+          "the key `checks` is not one a design has" in said and "`missing` is refused" in said and "holds a digit" in said
+          and any("designs/trial.yaml: the key `checks` is not one a design has" in q for q in found)
+          and not any("designs/trial.yaml" in q for q in definition_tool().validate(fac)[0]))
+    check("0.61 plan: the design form's kinds of plan are the study tool's, and the settings' outline of a name is the form's",
+          set(common.DESIGN_STUDY_KINDS) == set(STUDY_KINDS) and settings_tool().DESIGN_NAME.pattern == common.DESIGN_NAME.pattern)
+
+
+def _selftest_061_layers(tmp: Path, check) -> None:
+    """Designs (0.61.0) in the settings: the group's layer and the study's add a design (`designs`, a list, each with its name); yours, the
+    study's personal layer and `--set` do not; a layer's design may not take a factory design's name; `sf.py settings` names them."""
+    st = settings_tool()
+    os.environ[st.HOME_VARIABLE] = str(tmp / "home")
+    for where in ("group", "study"):
+        fac = _design_factory(tmp, f"ds-{where}", where=where)
+        s = _design_study(tmp, f"ds-{where}-study", fac)
+        check(f"0.61 layers: a design in the {where}'s settings is known to the plan check, and from where it comes",
+              check_plan(s.plan(), s) == [] and design_of_plan(s.plan(), s)["from"] == where
+              and "designs" in st.listing(st.resolve(fac))[[ln.split()[0] for ln in st.listing(st.resolve(fac))].index("designs")]
+              and "[trial]" in next(ln for ln in st.listing(st.resolve(fac)) if ln.startswith("designs")))
+    fac = _design_factory(tmp, "ds-personal", where="personal")
+    s = _design_study(tmp, "ds-personal-study", fac)
+    said = "; ".join(check_plan(s.plan(), s))
+    check(f"0.61 layers: a design in the study's personal layer is refused: it is set only in a committed layer ({said[:140]})",
+          "is set only in a committed layer" in said and "`designs`" in said)
+    both = _design_factory(tmp, "ds-both")
+    _layer(both.parent / "group-settings.yaml", {"designs": [{"name": "trial", **copy_of(TRIAL_DESIGN)}]})
+    s = _design_study(tmp, "ds-both-study", both)
+    check("0.61 layers: a group's design that takes a factory design's name is refused, not an override",
+          "which is not a design" not in "; ".join(check_plan(s.plan(), s)) and "is the factory's own: give yours another name" in "; ".join(check_plan(s.plan(), s)))
+
+
+def _selftest_061_request(tmp: Path, check) -> None:
+    """Designs (0.61.0) before the registration: the cases the design expects, by the names in `computed_over`; a refused case missing
+    refuses the request, and the test says so first; a flagged one is a line of the request, as a flagged part is; the request shows the
+    design's words and the genre it suggests; the manifest binds the design, so a change after the request is named."""
+    fac = _design_factory(tmp, "ds-req")
+    s = _design_study(tmp, "ds-req-none", fac, cases=["kind", "representativeness"])
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said = _tested_request(s)
+    check(f"0.61 request: a case the design refuses without, named in no `computed_over`, refuses the request, and the test says so ({said[:100]})",
+          "the design `trial` needs its simulation study to hold these cases" in said and "\"Reference error\"" in said
+          and "design: the request to register will be refused" in buf.getvalue())
+    s = _design_study(tmp, "ds-req-some", fac, cases=["kind", "REFERENCE   error"], parts={k: v for k, v in DESIGN_PARTS.items() if k != "conditions"})
+    said = _tested_request(s)
+    ev = (s.d / "registration-request" / "EVIDENCE.md").read_text() if not said else ""
+    sect = ev.split("## The study's design\n\n")[1].split("\n## ")[0] if "## The study's design" in ev else ""
+    check(f"0.61 request: the request has a section on the design: its words, each part stated or not, each case found or not, the genre it suggests ({said[:100]})",
+          "**A fixture trial** (`trial`, from the factory, `factory/designs/trial.yaml`)." in sect
+          and "A fixture trial checks a gain against a reference record whose own error is known." in sect
+          and "- The product and its version (`product`): The gain record, version 2." in sect
+          and "- **Not stated:** the conditions reported separately (`conditions`)." in sect
+          and "The simulation study holds the case \"Reference error\"" in sect
+          and "- **Not in the simulation study:** the case \"representativeness\"" in sect
+          and "an estimate as \"an estimate against the reference, with no verdict\"" in sect
+          and "Its paper is usually a trend-detection letter (`outputs.paper_draft.genre: trend-detection-letter`)" in sect)
+    m = json.loads((s.d / "registration-request" / "manifest.json").read_text()) if not said else {}
+    check("0.61 request: the manifest binds the design by name, where it comes from and checksum",
+          (m.get("design") or {}).get("name") == "trial" and (m.get("design") or {}).get("from") == "factory" and len(str((m.get("design") or {}).get("sha256"))) == 64)
+    changed = copy_of(TRIAL_DESIGN)
+    changed["parts"][2]["missing"] = "refused"
+    changed["parts"][2]["missing"] = "flagged"
+    changed["words"]["request"] = "A fixture trial, its words changed after the request was written."
+    (fac / "designs" / "trial.yaml").write_text(yaml.safe_dump(changed, sort_keys=False))
+    differs = request_problems(s, "registration", FACTORY)
+    check(f"0.61 request: a design changed after the request is named as a difference ({'; '.join(differs)[:160]})",
+          any(q.startswith("the study's design (the request binds `trial` from the factory") for q in differs))
+    plain = _design_study(tmp, "ds-req-plain", fac, design=None)
+    _tested_request(plain)
+    check("0.61 request: a plan that names no design says so in one line, and its manifest binds none",
+          "The plan names no design (`design`): it is checked as any plan is." in (plain.d / "registration-request" / "EVIDENCE.md").read_text()
+          and json.loads((plain.d / "registration-request" / "manifest.json").read_text()).get("design") is None)
+
+
+def _selftest_061_page(tmp: Path, check) -> None:
+    """Designs (0.61.0) after the registration: it freezes the design with the plan; the result page gives the verdict in the design's
+    words, the fact sheet carries the design and the genre it suggests, and a later change to the design in a layer moves nothing."""
+    fac = _design_factory(tmp, "ds-page", where="group")
+    s = _design_study(tmp, "ds-page-study", fac)
+    _to_registration(s)
+    reg = s.last("registration.recorded")["data"].get("design") or {}
+    check("0.61 page: the registration freezes the design with the plan: its name, where from, checksum and body",
+          reg.get("name") == "trial" and reg.get("from") == "group" and reg.get("body", {}).get("words", {}).get("name") == "a fixture trial")
+    _layer(fac.parent / "group-settings.yaml", {"designs": []})
+    check("0.61 page: once registered, the plan reads the design its registration froze, though the group's layer no longer lists it",
+          check_plan(s.plan(), s) == [])
+    cmd_unblind(s, A(test="held-out", by="agent:coordinating"))
+    (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\n" + ESTIMATE_WORDS + "\n\nThe gain is 1.02 times the reference, with a 95 percent interval from 0.98 to 1.06.\n")
+    cmd_attach(s, A(by="agent:analyst", file=str(tmp / "f.md")))
+    _result_page(s, tmp)
+    page = (s.d / RESULT_FILE).read_text()
+    check("0.61 page: the result page gives the estimate in the design's words, and the page passes its check",
+          "; an estimate against the reference, with no verdict." in page and "an estimate registered in advance, with no verdict" not in page
+          and result_page_problems(s, s.plan(), s.events(), page, output_settings_of()) == [])
+    facts = paper_facts(s, s.plan(), s.events())
+    d = facts["results"]["design"]
+    check("0.61 page: the fact sheet carries the design, its words for the verdict and the genre it suggests, which it does not set",
+          d["name"] == "trial" and d["genre_suggested"] == "trend-detection-letter" and d["verdict_words"].get("estimate") and not facts.get("genre"))
+    plain = _design_study(tmp, "ds-page-plain", fac, design=None)
+    _to_registration(plain)
+    check("0.61 page: a plan of no design registers no design, and its fact sheet says none was named",
+          plain.last("registration.recorded")["data"].get("design") is None and design_facts(plain) == "none named in the plan"
+          and design_estimate_words(plain) == "an estimate registered in advance, with no verdict")
+    verdict = copy_of(TRIAL_DESIGN)
+    verdict["words"]["result_page"] = {"supported": "meets the requirement", "refuted": "does not meet it", "inconclusive": "cannot tell"}
+    s2 = _design_study(tmp, "ds-verdict", _design_factory(tmp, "ds-verdict-fac", design=verdict))
+    _to_registration(s2)
+    check("0.61 page: a rule's outcome reads in the design's words where it gives them, and in the factory's where it does not",
+          design_verdict_words(s2, "supported") == "meets the requirement" and design_verdict_words(s2, "refuted") == "does not meet it"
+          and design_verdict_words(plain, "refuted") == common.outcome_words("refuted"))
+
+
+ROUND_061 = (_selftest_061_plan, _selftest_061_layers, _selftest_061_request, _selftest_061_page)

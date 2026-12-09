@@ -143,6 +143,8 @@ def cmd_check_plan(study: Study, a) -> None:
     print("plan check: the analysis plan is complete")
     for x in plan_check_notes(study.plan()):  # the rivals (0.60.0): two ranges that overlap as written, a rival kept as words
         print("plan check:", x)
+    for x in design_notes(study.plan(), study):  # the design (0.61.0): a flagged part not stated, the cases its simulation study should name
+        print("plan check:", x)
 
 
 def passed_names(passes=()) -> list:
@@ -519,6 +521,8 @@ def cmd_test(study: Study, a) -> None:
     if a.what == "simulation-study":  # the rivals (0.60.0): how often this design rules each out, from this run's output record
         with contextlib.suppress(OSError, ValueError):
             for x in rivals_after_the_test(plan, json.loads(rp.read_text()), study):
+                print(x)
+            for x in design_after_the_test(plan, json.loads(rp.read_text()), study):  # the design's cases (0.61.0)
                 print(x)
 
 

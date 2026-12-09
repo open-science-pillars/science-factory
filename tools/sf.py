@@ -395,7 +395,8 @@ VERDICT_WORDS = re.compile(r"\b(supported|supports the idea|refuted|refutes|inco
 # Every key the plan check accepts. A key outside these is refused, so a misspelled key cannot hide.
 PLAN_KEYS = ("study", "study_kind", "question", "quantity_estimated", "roots", "code", "data", "tests",
              "dry_runs", "rules", "estimates", "unblindings_allowed", "planned_handling", "independence", "what_this_can_show",
-             "overturn", "limitations", "scheduled_retest", "published", "headline", "model_may_already_know", "rivals")
+             "overturn", "limitations", "scheduled_retest", "published", "headline", "model_may_already_know", "rivals",
+             "design", "design_parts")
 PLAN_NEEDS = {
     "study": "the study's id, such as STUDY-0002",
     "question": "one question, ending in a question mark",
@@ -637,6 +638,7 @@ _part("library")  # tools/parts/sf/library.py: the library, yours and the study'
 _part("writer")  # tools/parts/sf/writer.py: the writer: the manuscript log, the literature placed, the figure plan, provenance, the citation checks
 _part("routine")  # tools/parts/sf/routine.py: routines (0.59.0): a run's journal, the briefs, the reading note's contract with its evidence header, the join
 _part("rivals")  # tools/parts/sf/rivals.py: rivals in the plan (0.60.0): their check, the table from the simulation study, a line each on the result page
+_part("designs")  # tools/parts/sf/designs.py: study designs as data (0.61.0): the parts a plan states, the cases its simulation study holds, the words, the genre
 
 
 def cmd_attach(study: Study, a) -> None:

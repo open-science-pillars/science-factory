@@ -26,6 +26,7 @@ A single value comes from the highest layer that sets it, and otherwise the fact
 | `criteria.false_confirm_at_edge_max`, `criteria.false_refute_at_edge_max` | 0.05 each, and no looser | the science |
 | `criteria.power_to_refute_when_false`, `criteria.coverage_when_true` | 0.80 and 0.90, and no looser | the science |
 | `method.NAME`: a number, a word, or true or false, read by a plan's command as `{method.NAME}` | none | the science |
+| `designs`: a list of the group's or the study's own study designs, each with its `name` ([tailoring](TAILORING.md#your-studys-design)); set only in the group's layer or the study's | none | a plan that names one; frozen with that plan at its registration (0.61.0) |
 
 The usual values of the criteria (the usual pass marks of the simulation study) are shown beside a plan's own at the registration and in the finding, named by whose they are: the factory's usual value, your group's value, the study's value, your own value. A rule added after the criteria were fixed is held to them. A plan whose own criteria are looser than its group's values is refused at its tests and at the registration; looser than the factory's alone it is shown, not refused, as before. A method's setting a command reads is bound with the code the tests ran on, and so is a file it names (`{study}/{method.config}`), so changing either before the registration means running the tests again. The versions of the method's libraries are bound with the code and the uv environments, not here.
 

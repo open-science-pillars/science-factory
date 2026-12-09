@@ -73,6 +73,30 @@ outputs:
 
 A group that wants every member to write their own Introduction and Discussion fixes it (`fixed: [outputs.paper_draft.draft_from_readings]` in `group-settings.yaml`).
 
+## Your study's design
+
+A plan may name its **design** (`design: <name>`, factory version 0.61.0): a kind of study whose plan must state more than the usual, such as a validation of a product against a reference. A design is data, not code: a file of the factory, `factory/designs/<name>.yaml`, or an item of `designs` in your group's settings or the study's (`group-settings.yaml`, or `factory/settings.yaml`; not yours, the study's personal layer or `--set`, since the machine that checks a request to register must read the same design). `study_kind` stays what it is: how the result is reported, a test or an estimate. A plan that names no design is checked as before.
+
+```yaml
+designs:                          # in group-settings.yaml; in factory/designs/<name>.yaml the same keys, without `name`
+  - name: gauge-check             # lower case words joined by hyphens; not the name of one of the factory's designs
+    description: "A product checked against tide gauges it was never tuned on."
+    study_kinds: [confirmatory, estimate]   # optional: the kinds of plan it is for
+    parts:                        # what the plan states beyond the usual, under `design_parts: {product: ..., ...}`
+      - {id: product, asks: "the product and its version", missing: refused}           # refused: the plan check refuses a plan without it
+      - {id: conditions, asks: "the conditions reported separately", form: list, missing: flagged}  # flagged: the request asks the person
+    cases:                        # the cases the simulation study holds, by the names its output record gives in `computed_over`
+      - {id: reference error, asks: "a known error in the gauges put in", missing: refused}   # refused: the request to register is refused without it
+    words:
+      name: "a gauge check"       # the design in a phrase
+      request: "A gauge check sets the product beside gauges whose own error is known."   # a paragraph of the request to register
+      result_page: {supported: "meets the requirement", refuted: "does not meet it", inconclusive: "cannot tell",
+                    estimate: "an estimate against the gauges, with no verdict"}   # optional; words with no digit
+    genre: trend-detection-letter # optional: the paper genre it suggests; your settings decide
+```
+
+A part's `form` is `text` (the default), `list`, `date` or `number`. The plan check refuses an unknown design (and lists the known ones, with where each comes from), a part the design does not have or of the wrong form, a `refused` part left out, a kind the design is not for, and a design whose form is wrong; `check-plan` notes each `flagged` part left out and the cases the design expects. The request to register has a section on the design, with each part stated or not and each case found or not, and is refused when a `refused` case is missing. The registration freezes the design with the plan, so a later change to it in any layer moves no registered study; the result page gives the verdict in the design's words, and the fact sheet names the genre it suggests. The factory ships no design yet; a group adds one in its settings, or to the factory by a reviewed pull request. What is enforced is row 1.130 of [WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md).
+
 ## Your own skills and methods
 
 **A skill** lives only in the factory itself (`factory/skills/` or an agent's own `skills/`); there is no skill layer for you, a study or a group. It comes in by a reviewed pull request ([defining your own factory](CREATE-A-FACTORY.md#adding-skills-knowledge-tools-and-methods)). A skill kept elsewhere can reach Claude Code as a plugin, but the registration does not bind it.

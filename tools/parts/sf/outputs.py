@@ -248,10 +248,10 @@ def estimate_sentence(study: Study, plan: dict, ev: list) -> str:
     of = estimate_of(plan)
     said = f"{of[0].upper() + of[1:]}: {headline_words(hv)}" if of else headline_words(hv)
     if is_estimate(plan):
-        return f"{ESTIMATE_LINE} {said}; an estimate registered in advance, with no verdict."
+        return f"{ESTIMATE_LINE} {said}; {design_estimate_words(study)}."  # the design's words where it gives them (0.61.0)
     outcomes = finished[-1]["data"].get("outcomes") or {}
     primary = next((r["id"] for r in items_of(plan) if r.get("role") == "primary"), None)
-    return f"{ESTIMATE_LINE} {said}; under the registered rule {primary}: {common.outcome_words(outcomes.get(primary, 'no result'))}."
+    return f"{ESTIMATE_LINE} {said}; under the registered rule {primary}: {design_verdict_words(study, outcomes.get(primary, 'no result'))}."
 
 
 NO_FIGURE = "*No figure: the unblinding drew none, and the finding shows none.*"

@@ -29,6 +29,7 @@ The path is the name: an agent is called what its folder is called, a runner wha
 | `harnesses/<name>/` | what starts an agent (`claude-code`), or carries the acts that unblind or sign: as pull requests an agent opens (`github`), or into a ledger the agent's sandbox cannot write (`local`) | you or a workflow; the validator |
 | `runners/<name>.yaml` | where a job computes; `local`, this machine, is the one built | people; the validator |
 | `routines/<name>.yaml` | the steps agents take between two acts of people, as data: one ships, `read-the-works` (factory version 0.59.0) | `sf.py routine`; the validator |
+| `designs/<name>.yaml` | a study's design, as data: the parts a plan of it states, the cases its simulation study holds, its words and the genre it suggests ([tailoring](TAILORING.md#your-studys-design); factory version 0.61.0) | the plan check, the request to register, the result page; the validator |
 | `scorers/<name>/scorer.md` | one check, worked out by a tool; an overclaiming check names its `phrases.yaml` | `sf.py scorecard`; `explore.py` |
 | `templates/` | the request, a commented analysis plan, the kinds of question, the checklist for bringing a pipeline in | you copy them |
 | `checkers.yaml` | the checkers `knowledge.py check-drafts` runs, pinned by checksum | `knowledge.py` |
