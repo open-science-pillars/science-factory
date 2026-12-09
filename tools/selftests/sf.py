@@ -3730,6 +3730,19 @@ def selftest() -> int:
                 else:
                     os.environ["SCIENCE_FACTORY_HOME"] = kept_home
                 SETTINGS_CLI[:] = []
+    for fn in globals().get("ROUND_0621", ()):  # factory version 0.62.1: a fault met by the walkthrough rerun
+        kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                fn(Path(t).resolve(), check)
+            except Exception as e:  # noqa: BLE001
+                check(f"0.62.1 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+            finally:
+                if kept_home is None:
+                    os.environ.pop("SCIENCE_FACTORY_HOME", None)
+                else:
+                    os.environ["SCIENCE_FACTORY_HOME"] = kept_home
+                SETTINGS_CLI[:] = []
     for fn in globals().get("ROUND_052", ()):  # factory version 0.52.0: settings in layers
         kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -11935,3 +11948,31 @@ def _selftest_062_texts(tmp: Path, check) -> None:
 
 
 ROUND_062 = (_selftest_062_plan, _selftest_062_register, _selftest_062_wait, _selftest_062_opened, _selftest_062_page, _selftest_062_texts)
+
+
+
+def _selftest_0621_library_after(tmp: Path, check) -> None:
+    """0.62.1, a fault met by the walkthrough's rerun: the library may change after the registration (AFTER_REGISTRATION), so the checks
+    made at the unblinding leave it out; they left it out of the request's side only, so a study whose request binds a library could
+    never be unblinded on a local registration ("the local registration does not check out: library")."""
+    os.environ["SCIENCE_FACTORY_HOME"] = str(tmp / "home")
+    study = _fresh(tmp / "studies", "STUDY-LA")
+    _in_library(study, PAPER_LIBRARY)
+    plan = study.plan()
+    plan["published"] = [{"library": "foster2011", "says": "the noise is not AR(1) here"}]
+    study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(study, A(by="agent:coordinating"))
+    asked = json.loads((study.d / "registration-request" / "manifest.json").read_text())
+    after = request_problems(study, "registration", FACTORY, skip=AFTER_REGISTRATION)
+    check("0.62.1: a request that binds the study's library checks out at the unblinding as it was made, with nothing changed"
+          + (f" (said: {after})" if after else ""), "library" in asked and not after)
+    library_passage(A(id="klemes1986", study=str(study.d), by="agent:analyst", at="p. 2", text="the split-sample test"))
+    after = request_problems(study, "registration", FACTORY, skip=AFTER_REGISTRATION)
+    check("0.62.1: a library changed after the request, through the tool, still checks out where the library may change, and shows "
+          "where it may not" + (f" (said: {after})" if after else ""),
+          not after and any("library" in q for q in request_problems(study, "registration", FACTORY)))
+
+
+ROUND_0621 = (_selftest_0621_library_after,)
