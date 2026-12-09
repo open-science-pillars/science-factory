@@ -2789,3 +2789,39 @@ def _selftest_055_own_claim(tmp: Path, ok) -> None:
 
 
 ROUND_055 = (_selftest_055_own_claim,)
+
+
+def _selftest_0601_held_out_copy(tmp: Path, ok) -> None:
+    """Factory version 0.60.1, after the review of the leftovers round: a path held out with `--held-out-data-path` is recorded from the
+    exploratory study's folder, so a copy of the repository guards its own held-out data, and never another repository's."""
+    import io
+    work = tmp / "a"
+    (work / "explorations").mkdir(parents=True)
+    outside = tmp / "outside-data"
+    outside.mkdir()
+    (outside / "monthly.csv").write_text("date,value\n" + "".join(f"2024-{m:02d}-15,{m}\n" for m in range(1, 13)))
+    req = tmp / "request.md"
+    req.write_text("# Request\n\nHow does the value change over the year?\n")
+    x = Exploration(work / "explorations" / "E-HO")
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        said = _refusal(_start_typed, x, A(by="agent:tester-analysis", request=str(req), id="E-HO", subject="record=toy,case=E-HO",
+                                           held_out_window="2025-01-01:2025-12-31", working_data=[str(outside / "monthly.csv")],
+                                           held_out_data_path=[str(work / "incoming" / "next.json")], question="How does it change?"))
+    ok("0.60.1 held-out path: started, the path is recorded from the exploratory study's folder" + (f" (said: {said})" if said else ""),
+       not said and x.held_out().get("paths_from_exploration") == ["../../incoming/next.json"] and not x.held_out().get("paths"))
+    shutil.copytree(work, tmp / "b")
+    shutil.move(str(work), str(tmp / "gone"))
+    there = Exploration(tmp / "b" / "explorations" / "E-HO")
+    (tmp / "b" / "incoming").mkdir()
+    (tmp / "b" / "incoming" / "next.json").write_text("{}")
+    ok("0.60.1 held-out path: in a copy, the held-out data arriving in the copy's own place is seen",
+       any("held-out data is in the workspace" in q and str(tmp / "b" / "incoming" / "next.json") in q for q in check_log(there)))
+    (tmp / "b" / "incoming" / "next.json").unlink()
+    (tmp / "gone" / "incoming").mkdir()
+    (tmp / "gone" / "incoming" / "next.json").write_text("{}")
+    shutil.move(str(tmp / "gone"), str(work))
+    ok("0.60.1 held-out path: and held-out data in the other repository is not this one's",
+       not any("held-out data is in the workspace" in q for q in check_log(there)))
+
+
+ROUND_055 += (_selftest_0601_held_out_copy,)

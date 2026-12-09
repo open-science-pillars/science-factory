@@ -1031,10 +1031,10 @@ def paper_words_problems(words, facts: dict, entries: list | None = None, yours:
         if k in READING_SLOTS and not (fr.get("on") and fr.get("ready")):  # factory version 0.59.0: drafted only from the readings, and only where the setting allows
             p.append(f"`{k}` is the scientist's to write (the setting outputs.paper_draft.draft_from_readings is off): the draft marks it for you to "
                      "write, and the notes for the authors hold its evidence" if fr and not fr.get("on") else
-                     f"`{k}` is the scientist's to write until the works are read: the writer drafts it only from accepted reading notes and the paragraph "
-                     "on how the published results divide, and there are no reading notes with such a paragraph for this draft. Read the works first "
-                     "(`sf.py routine start read-the-works`, the skill read-the-works); until then the draft marks the section for the scientist to write, "
-                     "with its evidence in the notes for the authors")
+                     f"`{k}` is the scientist's to write until the works are read: the writer drafts it only from the accepted reading notes and the "
+                     "paragraph on how the published results divide of the last run of the routine read-the-works, and there are no reading notes with "
+                     "such a paragraph for this draft (or no run was started: the routine runs only when the scientist or the coordinating agent chooses it, `sf.py routine "
+                     "start read-the-works`). Until then the draft marks the section for the scientist to write, with its evidence in the notes for the authors")
         elif k not in PAPER_SLOTS:
             p.append(f"`{k}` is not a slot of the draft (its slots: {', '.join(PAPER_SLOTS)})")
     need = ["title", "abstract", "data", "methods", "results", "conclusions"] + (["simulation"] if facts.get("simulation") else [])
@@ -2635,6 +2635,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     if held:
         raise Refused("the study's library does not hold up: " + "; ".join(held) + ". Nothing was written")
     m = Manuscript(out)
+    earlier_paper_gone(out, m)  # factory version 0.60.1: a paper folder found gone is said, with what to do
     if m.versions():
         sync_your_versions(study, out, m, by, study.model)
     yours_exist = any(e["kind"] == "version.yours" for e in m.versions())
@@ -2825,8 +2826,9 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     else:
         (out / TEMPLATE_FILE).write_text(words_template(facts))
     (out / TASK_FILE).write_text(referee_task(facts, out, study, (study.model or Study.default_model) if str(by).startswith("agent:") else None))  # the model the writer declares as it writes this draft, as the manuscript log records it
-    (out / NOTES_FILE).write_text(notes_for_the_authors(facts, lit_refused + lit_flags, answered_flags(m)))
     prov = provenance_of(out, merged, facts, extra=[("writer", meta, pure)], entries=study_library(study)) if words else None
+    (out / NOTES_FILE).write_text(notes_for_the_authors(facts, lit_refused + lit_flags, answered_flags(m))
+                                  + ("\n" + started_again_words(m, prov or {}).rstrip("\n") + "\n" if m.last(STARTED_AGAIN) else ""))  # 0.60.1, review M4
     keys, tokens = {c["key"] for c in facts.get("citations") or []}, fact_numbers(facts)
     your_flags = [f"your text: {q}" for u in md_units(merged) if norm(u["text"]) in mine
                   for q in prose_problems(u["section"] or "the head", u["text"], keys, tokens)]

@@ -3691,6 +3691,19 @@ def selftest() -> int:
                 fn(Path(t).resolve(), check)
             except Exception as e:  # noqa: BLE001
                 check(f"0.60 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+    for fn in globals().get("ROUND_0601", ()):  # factory version 0.60.1: three faults left from earlier rounds
+        kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                fn(Path(t).resolve(), check)
+            except Exception as e:  # noqa: BLE001
+                check(f"0.60.1 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+            finally:
+                if kept_home is None:
+                    os.environ.pop("SCIENCE_FACTORY_HOME", None)
+                else:
+                    os.environ["SCIENCE_FACTORY_HOME"] = kept_home
+                SETTINGS_CLI[:] = []
     for fn in globals().get("ROUND_061", ()):  # factory version 0.61.0: study designs as data
         kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -3703,6 +3716,7 @@ def selftest() -> int:
                     os.environ.pop("SCIENCE_FACTORY_HOME", None)
                 else:
                     os.environ["SCIENCE_FACTORY_HOME"] = kept_home
+                SETTINGS_CLI[:] = []
     for fn in globals().get("ROUND_052", ()):  # factory version 0.52.0: settings in layers
         kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -9529,8 +9543,8 @@ def _selftest_059_run(tmp: Path, check) -> None:
     check("0.59 run: a reader's brief holds the work's library entry, what the paper may rest on it, the routine's pointed questions, where the "
           "note goes, the form of the note and the exact command to end with",
           "Its id: foster2011" in brief and "A passage the library holds, at section 2" in brief and "The analysis plan says of it" in brief
-          and "what was removed?" in brief and f"Write it to {out / 'reading-notes' / 'foster2011.yaml'}" in brief and "evidence:" in brief
-          and f"routine done read-the-works --study {study.d} --step read --item foster2011 --file {out / 'reading-notes' / 'foster2011.yaml'} --by agent:writer" in brief
+          and "what was removed?" in brief and f"Write it to {out / 'routine-read-the-works' / 'foster2011.note.yaml'}" in brief and "evidence:" in brief
+          and f"routine done read-the-works --study {study.d} --step read --item foster2011 --file {out / 'routine-read-the-works' / 'foster2011.note.yaml'} --by agent:writer" in brief
           and "Do not write to the library yourself" in brief and "Your library keeps no text of it" in brief and "with no --study" in brief)
     ok = _routine(study, "done", by="agent:writer", step="read", item="foster2011", file=_write_note(tmp, "n-f", _note("foster2011")))
     # a restart: nothing is kept in memory, so a new command reads the journal and finds the run as it stood
@@ -9541,16 +9555,16 @@ def _selftest_059_run(tmp: Path, check) -> None:
     after = json.loads(buf.getvalue())
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        _routine(study, "next", json=True, resume=True)
+        _routine(study, "next", json=True, resume=["klemes1986"])
     resumed = json.loads(buf.getvalue())
     st2 = run_state(Journal(out, "read-the-works"), Manuscript(out))
     check("0.59 run: after a restart in the middle the journal gives the run as it stood (one note accepted, one reader out, one waiting); next "
-          "hands out the one more the bound allows, and with --resume the reader that returned nothing is handed out again; nothing accepted is lost"
+          "hands out the one more the bound allows, and with --resume naming it the reader that returned nothing is handed out again; nothing accepted is lost"
           + (f" (said: {ok[:200]})" if ok else ""),
           not ok and {i: x["status"] for i, x in st["items"].items()} == {"foster2011": "accepted", "klemes1986": "out", "okafor2019": "waiting"}
-          and [x["item"] for x in after["hand_out"]] == ["okafor2019"] and [x["item"] for x in resumed["hand_out"]] == ["klemes1986", "okafor2019"]
+          and [x["item"] for x in after["hand_out"]] == ["okafor2019"] and [x["item"] for x in resumed["hand_out"]] == ["klemes1986"]
           and st2["items"]["foster2011"]["status"] == "accepted" and st2["items"]["klemes1986"]["handed"] == 2
-          and any(e["kind"] == "run.resumed" and e["data"]["items"] == ["klemes1986", "okafor2019"] for e in Journal(out, "read-the-works").events()))
+          and any(e["kind"] == "run.resumed" and e["data"]["items"] == ["klemes1986"] for e in Journal(out, "read-the-works").events()))
     buf, as_json = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(buf):
         _routine(study, "status")
@@ -9700,7 +9714,7 @@ def _selftest_059_join_and_person(tmp: Path, check) -> None:
           f"accepted notes and never the works ({early[:110]})" + (f" (said: {third[:200]})" if third else ""),
           "waits for every note: 2 of 3 accepted" in early and not third and [(x["step"], x["item"]) for x in handed["hand_out"]] == [("divide", None)]
           and all(str(out / "reading-notes" / f"{i}.yaml") in brief for i in ("foster2011", "klemes1986", "okafor2019"))
-          and "open no work again, search for none and fetch none" in brief and f"--step divide --file {out / 'how-the-results-divide.yaml'} --by agent:writer" in brief)
+          and "open no work again, search for none and fetch none" in brief and f"--step divide --file {out / 'routine-read-the-works' / 'divide.yaml'} --by agent:writer" in brief)
     para = ("The works read here do not disagree about the method. @foster2011 show that the residuals of temperature records follow an ARMA(1,1) model, so "
             "that an interval built on AR(1) is too narrow, and @okafor2019 report a gain of 1.03 once degraded readings are removed and 0.97 with every "
             "reading kept, two values their intervals do not tell apart. What divides the published results is therefore whether readings were removed "
@@ -9766,10 +9780,9 @@ def _selftest_059_join_and_person(tmp: Path, check) -> None:
     with contextlib.redirect_stdout(buf):
         new = _routine(study, "start", works=["foster2011,okafor2019"])
     got = readings_for_the_paper(out)
-    check("0.59 run: once the scientist's word ends a run a new one may start (run 2), and until its own join is accepted the paper reads the "
-          "notes and the paragraph of the run before it" + (f" (said: {new[:200]})" if new else ""),
-          not new and "run 2 of the routine read-the-works started" in buf.getvalue() and run_state(j, m)["run"] == 2
-          and got is not None and got["run"] == 1 and got["confirmed"]["told_by"] == "Ada Scientist" and set(got["notes"]) == {"foster2011", "klemes1986", "okafor2019"})
+    check("0.59 run: once the scientist's word ends a run a new one may start (run 2), and the paper reads the last run alone (the review): "
+          "until run 2's own join is accepted it has no readings to draft from" + (f" (said: {new[:200]})" if new else ""),
+          not new and "run 2 of the routine read-the-works started" in buf.getvalue() and run_state(j, m)["run"] == 2 and got is None)
 
 
 def _selftest_059_counts(tmp: Path, check) -> None:
@@ -10360,6 +10373,175 @@ def _selftest_059_review_l5(tmp: Path, check) -> None:
 ROUND_059 += (_selftest_059_review, _selftest_059_review_l5)
 
 
+def _selftest_059_review_group2(tmp: Path, check) -> None:
+    """The review's group 2. M3: a reader writes its note to a working path in the routine's folder and the tool keeps the accepted one, so a
+    note sent again and refused never overwrites it. M5: an honest note longer than its form asks, or read at two addresses, is accepted
+    with a line saying so. L1: --resume names what a restart ended, and a brief says when its note was refused once. L2: a restart between
+    the library's write and the journal's adds no second reading. The paper reads the last run of read-the-works alone."""
+    study, out = _routine_study(tmp)
+    _routine(study, "start")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        _routine(study, "next", json=True)
+    handed = {x["item"]: Path(x["brief"]).read_text() for x in json.loads(buf.getvalue())["hand_out"]}
+    done = lambda f, item, **k: _routine(study, "done", by="agent:writer", step="read", item=item, file=str(f), **k)  # noqa: E731
+    work, kept = out / "routine-read-the-works" / "foster2011.note.yaml", out / "reading-notes" / "foster2011.yaml"
+    work.parent.mkdir(parents=True, exist_ok=True)
+    work.write_text(yaml.safe_dump(_note("foster2011"), sort_keys=False))
+    ok = done(work, "foster2011")
+    accepted = kept.read_text() if kept.is_file() else ""
+    work.write_text(yaml.safe_dump(_note("foster2011", second_half=""), sort_keys=False))
+    broken = done(work, "foster2011")
+    j, m = Journal(out, "read-the-works"), Manuscript(out)
+    st = run_state(j, m)
+    in_place = done(kept, "foster2011")
+    check("0.59 review M3: the brief names a working path in the routine's folder, the tool keeps the accepted note in reading-notes/, a note sent "
+          "again and refused leaves the accepted one as it was (status: accepted, unchanged), and the kept file is refused as the file sent"
+          f" ({broken[:90]} | {in_place[:110]})" + (f" (said: {ok[:200]})" if ok else ""),
+          f"Write it to {work}" in handed.get("foster2011", "") and f"--file {work} --by agent:writer" in handed.get("foster2011", "")
+          and "where only the tool writes" in handed.get("foster2011", "") and not ok and accepted and "so the one already accepted stands" in broken
+          and kept.read_text() == accepted and st["items"]["foster2011"]["status"] == "accepted" and not st["items"]["foster2011"].get("changed")
+          and "is the file the tool keeps once it accepts an output, and only the tool writes there" in in_place and str(work) in in_place)
+    # L1: klemes1986 is refused once, and a restart ends its agent and no other
+    once = done(_write_note(tmp, "k1", _note("klemes1986", second_half="")), "klemes1986")
+    said = [_routine(study, "next", resume=["foster2011"]), _routine(study, "next", resume=["nobody1999"])]
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        _routine(study, "next", json=True, resume=["klemes1986"])
+    resumed = json.loads(buf.getvalue())
+    brief = Path(resumed["hand_out"][0]["brief"]).read_text() if resumed["hand_out"] else ""
+    check("0.59 review L1: --resume takes back only the items it names, which are out (okafor2019, still out with its reader, is not handed out "
+          f"again); naming one that is not out is refused; the new brief says its note was refused once and why ({[q[:70] for q in said]})",
+          "it may be sent again once" in once and "foster2011 is not out (it stands as: accepted)" in said[0] and "nobody1999 is no item or step of this run" in said[1]
+          and [x["item"] for x in resumed["hand_out"]] == ["klemes1986"] and run_state(j, m)["items"]["okafor2019"]["handed"] == 1
+          and "its note was refused once (`second_half`" in brief and "one more refusal marks it failed" in brief)
+    # M5: an honest note, longer than its form asks and read at two addresses, is accepted with a line saying so
+    long = " ".join([KLEMES_NOTE["concludes"]] + ["The test is put forward as a general idea for judging any model of a record."] * 14)
+    may = " ".join(["cite it for the split-sample test as a published idea"] + ["that holds part of a record out of the fitting"] * 6)
+    two = dict(KLEMES_NOTE, concludes=long, use={"may": may, "may_not": KLEMES_NOTE["use"]["may_not"]},
+               evidence=dict(KLEMES_NOTE["evidence"], address=["https://example.org/klemes", "https://example.org/klemes-copy"]))
+    not_https = reading_note_problems(Library.of_study(study.d).find("klemes1986"), dict(two, evidence=dict(two["evidence"], address=["https://example.org/k", "a copy"])),
+                                      Library.of_study(study.d).entries())[0]
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        ok = done(_write_note(tmp, "k2", two), "klemes1986")
+    rec = j.events()[-1]["data"].get("record") or {}
+    check("0.59 review M5: a note whose `concludes` and use line pass the most their form asks, read at two https addresses, is accepted (not "
+          f"refused, and no try used), and the acceptance and its record say so in a line; an address that is not https is refused ({buf.getvalue()[-260:]})"
+          + (f" (said: {ok[:200]})" if ok else ""),
+          not ok and f"`concludes` has {word_count(long)} words, more than the 150 its form asks" in buf.getvalue() and word_count(long) > 150
+          and f"`use: may` has {word_count(may)} words, more than the 60 its form asks" in buf.getvalue() and "accepted as it is" in buf.getvalue()
+          and len(rec.get("longer_than_asked") or []) == 2 and rec.get("address") == "https://example.org/klemes; https://example.org/klemes-copy"
+          and any("`address` is the address of the page read through the fetch tool" in q for q in not_https))
+    # L2: a restart between the library's write and the journal's acceptance
+    real = Journal.append
+
+    def stops(self, by, model, kind, data):
+        if kind == "output.accepted":
+            raise OSError("the machine stopped")
+        return real(self, by, model, kind, data)
+    Journal.append = stops
+    try:
+        done(_write_note(tmp, "o", dict(OKAFOR_NOTE, work="okafor2019")), "okafor2019")
+    except OSError:
+        pass
+    finally:
+        Journal.append = real
+    first = [r for r in Library.of_study(study.d).find("okafor2019").get("readings") or [] if r.get("note")]
+    again = done(_write_note(tmp, "o", dict(OKAFOR_NOTE, work="okafor2019")), "okafor2019")
+    o = Library.of_study(study.d).find("okafor2019")
+    check("0.59 review L2: a note whose reading the library holds already, because a restart came between the library's write and the "
+          f"journal's, is accepted when sent again and adds no second reading and no second passage" + (f" (said: {again[:200]})" if again else ""),
+          len(first) == 1 and not again and len([r for r in o.get("readings") or [] if r.get("note")]) == 1
+          and len([x for x in o["passages"] if x.get("from") == "a reading note"]) == 1 and run_state(j, m)["items"]["okafor2019"]["status"] == "accepted")
+    # M5 for the join: an honest paragraph longer than its form asks; the join's brief names its working path
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        _routine(study, "next", json=True)
+    join = Path(json.loads(buf.getvalue())["hand_out"][0]["brief"]).read_text()
+    longer = dict(DIVIDES_GOOD, divides=" ".join([DIVIDES_GOOD["divides"]] + ["Whether degraded readings were removed first is what divides them."] * 32))
+    dest = out / "routine-read-the-works" / "divide.yaml"
+    dest.write_text(yaml.safe_dump(longer, sort_keys=False))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        ok = _routine(study, "done", by="agent:writer", step="divide", file=str(dest))
+    check("0.59 review M3 and M5: the join's brief names its working path, and a paragraph longer than its form asks is accepted with a line "
+          f"saying so and kept as how-the-results-divide.yaml ({buf.getvalue()[-200:]})" + (f" (said: {ok[:200]})" if ok else ""),
+          f"--step divide --file {dest} --by agent:writer" in join and not ok and word_count(longer["divides"]) > 350
+          and f"`divides` has {word_count(longer['divides'])} words, more than the 350 its form asks" in buf.getvalue()
+          and (out / "how-the-results-divide.yaml").read_text() == dest.read_text())
+    # the paper reads the last run of read-the-works alone, and never a journal of another name
+    first = readings_for_the_paper(out)
+    shutil.copyfile(j.log, out / "routine-an-old-copy.jsonl")
+    _refusal(manuscript_readings, study, A(by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, they are right."))
+    _routine(study, "start", works=["foster2011,okafor2019"])
+    none_yet = readings_for_the_paper(out)
+    _routine(study, "next")
+    for wid, note in (("foster2011", _note("foster2011", leaves_open="Whether the noise model holds after 2010.")), ("okafor2019", dict(OKAFOR_NOTE, work="okafor2019"))):
+        done(_write_note(tmp, f"r2-{wid}", note), wid)
+    _routine(study, "next")
+    _routine(study, "done", by="agent:writer", step="divide", file=_write_note(tmp, "d2", dict(DIVIDES_GOOD, on_no_side={})))
+    second = readings_for_the_paper(out)
+    check("0.59 review: the paper reads the last run of read-the-works alone: run 1 once its join is accepted, nothing while run 2 has no join "
+          "(another routine's journal beside it is not read), and run 2 once it has",
+          first is not None and first["run"] == 1 and none_yet is None and second is not None and second["run"] == 2
+          and set(second["notes"]) == {"foster2011", "okafor2019"} and second["confirmed"] is None)
+
+
+def _selftest_059_review_l3(tmp: Path, check) -> None:
+    """The review's L3: the scientist may end a run on fewer works: an item that waits to be handed out is left out on their word, which the
+    writer records; it is never handed out, the run goes on with the rest, and --again for it, or --without for an item out with its agent,
+    is refused."""
+    study, out = _routine_study(tmp)
+    _routine(study, "start", factory=str(_routine_factory(tmp, lambda r: r["bounds"].update({"at_once": 2}))))
+    _routine(study, "next")
+    readings = lambda **k: _refusal(manuscript_readings, study, A(by="agent:writer", told_by="Ada Scientist", in_words="Read only the two, please.", **k))  # noqa: E731
+    said = [readings(item="okafor2019", again=True), readings(item="klemes1986", without=True)]
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        left = readings(item="okafor2019", without=True)
+    j, m = Journal(out, "read-the-works"), Manuscript(out)
+    st = run_state(j, m)
+    for wid, note in (("foster2011", _note("foster2011")), ("klemes1986", KLEMES_NOTE)):
+        _routine(study, "done", by="agent:writer", step="read", item=wid, file=_write_note(tmp, f"n-{wid}", note))
+    nxt = io.StringIO()
+    with contextlib.redirect_stdout(nxt):
+        _routine(study, "next", json=True)
+    handed = json.loads(nxt.getvalue())
+    told = m.last("readings.told")
+    check("0.59 review L3: an item that waits to be handed out is left out on the scientist's word, recorded by the writer (standing: told the agent); "
+          "it is never handed out, the join comes once the other notes are accepted, and --again for a waiting item or --without for one out with its "
+          f"agent is refused ({[q[:80] for q in said]})" + (f" (said: {left[:200]})" if left else ""),
+          "okafor2019 is not an item of run 1 of read-the-works that failed" in said[0] and "it stands as: out" in said[1] and not left
+          and "the run goes on without it, and it will not be handed out" in buf.getvalue() and st["items"]["okafor2019"]["status"] == "left out"
+          and told["data"]["failure"] is None and told["data"]["standing"] == TOLD and [(x["step"], x["item"]) for x in handed["hand_out"]] == [("divide", None)]
+          and not any(e["data"].get("item") == "okafor2019" for e in j.events() if e["kind"] == "item.handed-out"))
+
+
+ROUND_059 += (_selftest_059_review_group2, _selftest_059_review_l3)
+
+
+def _selftest_059_opt_in(tmp: Path, check) -> None:
+    """The owner's decision 31: the routine ships opt-in. Nothing starts it: the roles, the skill and the writer's page say that the writer
+    reads the works itself by default, and that the routine runs only when the scientist or the coordinating agent chooses it."""
+    text = lambda *parts: " ".join(FACTORY.joinpath(*parts).read_text().split())  # noqa: E731
+    coord, writer = text("agents", "coordinating", "agent.md"), text("agents", "writer", "agent.md")
+    rtw = text("agents", "writer", "skills", "read-the-works", "SKILL.md")
+    tools = rtw.split("## With the factory's tools")[-1]
+    page = " ".join((REPO / "docs" / "WRITER.md").read_text().split())
+    check("0.59 texts: nothing starts the routine by default: the coordinating agent, the writer, the skill and the writer's page say the writer reads "
+          "the works itself, one after another, and that the routine runs only when the scientist or the coordinating agent chooses it",
+          "Nothing starts it by default: the writer reads the works itself, one after another, unless the scientist or you choose the routine" in coord
+          and "By default you read them yourself, one after another" in writer and "which runs only when the scientist or the coordinating agent chooses it" in writer
+          and "**The whole list in turn**, the usual way" in tools and "sf.py library read <id>" in tools and "sf.py library passage <id>" in tools
+          and "which runs only when the scientist or the coordinating agent chooses it" in tools
+          and "The routine runs only when you or the coordinating agent choose it; by default the writer reads the works itself" in page
+          and "\"paper-drafts/*/reading-notes.md\"" in FACTORY.joinpath("agents", "writer", "agent.md").read_text())
+
+
+ROUND_059 += (_selftest_059_opt_in,)
+
+
 # ---- factory version 0.60.0: rivals in the plan ------------------------------------------------------------------------------------
 RIVALS_TOY = """import hashlib, json, sys
 from pathlib import Path
@@ -10671,6 +10853,288 @@ def _selftest_060_texts(tmp: Path, check) -> None:
 
 
 ROUND_060 = (_selftest_060_plan, _selftest_060_table, _selftest_060_page, _selftest_060_top, _selftest_060_texts)
+
+
+# ---- factory version 0.60.1: three faults left from earlier rounds --------------------------------------------------------------------
+MADE_FROM_THE_STUDY = ("import json, pathlib, sys\nsys.dont_write_bytecode = True\nimport registered\nHERE = pathlib.Path(__file__).resolve().parent\n"
+                       "toy = registered.STUDY / 'toy.py'\nn = len(toy.read_text().splitlines())\n"
+                       "(HERE / 'rec.json').write_text(json.dumps({'lines': n}))\n"
+                       "registered.log_variation('the lines of the method', {'lines': n}, record='rec.json', inputs=[str(toy)])\n")
+
+
+MADE_FROM_THE_TOP = ("import json, pathlib, sys\nsys.dont_write_bytecode = True\nimport registered\nHERE = pathlib.Path(__file__).resolve().parent\n"
+                     "shared = registered.TOP / 'methods' / 'shared.txt'\nn = len(shared.read_text())\n"
+                     "(HERE / 'rec2.json').write_text(json.dumps({'chars': n}))\n"
+                     "registered.log_variation('the shared file', {'chars': n}, record='rec2.json', inputs=[str(shared)])\n")
+
+
+def _uv_script(f: Path) -> subprocess.CompletedProcess:
+    env = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip()) and not k.startswith("SF_")}
+    return subprocess.run(["uv", "run", "--no-config", "--no-project", str(f)], cwd=f.parent, capture_output=True, text=True, env=env,
+                          stdin=subprocess.DEVNULL, timeout=600)
+
+
+def _selftest_0601_copied(tmp: Path, check) -> None:
+    """0.60.1, fault 1: a study repository works wherever it is copied. The notebook's helper names the study by its path from the notebook,
+    a variation's inputs inside the repository are logged by their path from the notebook, an old log's absolute paths are found again
+    in the copy when read, and the rebuild repairs a helper that names an old place."""
+    if not shutil.which("uv"):
+        return
+    study = _fresh(tmp / "a" / "studies", "STUDY-CP")
+    _to_registration(study, by="human:throwaway-placeholder")
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
+    cmd_notebook(study, A(by="agent:analyst"))
+    nb = tmp / "a" / "notebooks" / "STUDY-CP"
+    (nb / "made.py").write_text(MADE_FROM_THE_STUDY)
+    ran = _uv_script(nb / "made.py")
+    helper = (nb / "registered.py").read_text()
+    line = json.loads((nb / "runs.jsonl").read_text().splitlines()[-1])
+    check("0.60.1 copied: the helper names the study by its path from the notebook, and a variation's input inside the repository is "
+          "logged by its path from the notebook" + (f" (exit {ran.returncode}: {ran.stderr[-300:]})" if ran.returncode else ""),
+          ran.returncode == 0 and str(tmp / "a") not in helper and line.get("inputs") == [{"path": "../../studies/STUDY-CP/toy.py",
+                                                                                          "sha256": sha_file(study.d / "toy.py")}])
+    (tmp / "a" / "methods").mkdir()
+    (tmp / "a" / "methods" / "shared.txt").write_text("a file of the repository's, outside the study\n")
+    (nb / "made2.py").write_text(MADE_FROM_THE_TOP)
+    ran2 = _uv_script(nb / "made2.py")
+    shutil.copytree(tmp / "a", tmp / "b")
+    shutil.move(str(tmp / "a"), str(tmp / "gone"))  # the old place is no longer there
+    there = Study(tmp / "b" / "studies" / "STUDY-CP")
+    nb2 = tmp / "b" / "notebooks" / "STUDY-CP"
+    ran = _uv_script(nb2 / "made.py")
+    said = _refusal(lambda: notebook_variation(there, "the lines of the method"))
+    check("0.60.1 copied: in the copy the variation runs again, and the tool runs its code again and draws on its record"
+          + (f" (exit {ran.returncode}: {ran.stderr[-300:]}; said: {said[:300]})" if ran.returncode or said else ""),
+          ran.returncode == 0 and not said)
+    said = _refusal(lambda: notebook_variation(there, "the shared file"))
+    check("0.60.1 copied (review L1): a variation that reads a file of the repository through registered.TOP is run again by the tool in the "
+          "copy, its input readable there" + (f" (exit {ran2.returncode}: {ran2.stderr[-300:]}; said: {said[:300]})" if ran2.returncode or said else ""),
+          ran2.returncode == 0 and not said)
+    ran = subprocess.run(["uv", "run", "--no-config", "--script", str(nb2 / "study-cp-notebook.py")], cwd=nb2, capture_output=True, text=True,
+                         stdin=subprocess.DEVNULL, timeout=600, env={k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip()) and not k.startswith("SF_")})
+    check("0.60.1 copied: the copy's notebook reproduces the registered result from the copy" + (f" (exit {ran.returncode}: {(ran.stdout + ran.stderr)[-300:]})" if ran.returncode else ""),
+          ran.returncode == 0 and "Reproduced:" in ran.stdout)
+    lines = (nb2 / "runs.jsonl").read_text().splitlines()
+    old = next(json.loads(x) for x in reversed(lines) if json.loads(x).get("kind") == "variation")
+    old["inputs"] = [{"path": str(tmp / "a" / "studies" / "STUDY-CP" / "toy.py"), "sha256": sha_file(there.d / "toy.py")},
+                     {"path": str(tmp / "a" / "methods" / "shared.txt"), "sha256": sha_file(tmp / "b" / "methods" / "shared.txt")}]
+    old["label"] = "an old line"
+    old["prev"] = sha_text(lines[-1])
+    (nb2 / "runs.jsonl").write_text("\n".join(lines + [json.dumps(old, sort_keys=True)]) + "\n")
+    said = _refusal(lambda: notebook_variation(there, "an old line"))
+    check("0.60.1 copied: an input an older helper logged by its absolute path in the old place is found in the copy when read, wherever "
+          "in the repository it was (review L8)" + (f" (said: {said[:300]})" if said else ""), not said)
+    (tmp / "a" / "studies" / "STUDY-CP").mkdir(parents=True)  # the old place back, its files changed since (review M5)
+    (tmp / "a" / "studies" / "STUDY-CP" / "toy.py").write_text("changed in the other repository\n")
+    (tmp / "a" / "methods").mkdir()
+    (tmp / "a" / "methods" / "shared.txt").write_text("changed in the other repository\n")
+    said = _refusal(lambda: notebook_variation(there, "an old line"))
+    shutil.rmtree(tmp / "a")
+    check("0.60.1 copied (review M5): with the old place there and its files changed, the copy reads its own files, which hold the logged checksums"
+          + (f" (said: {said[:300]})" if said else ""), not said)
+    top = tmp / "b"
+    plan = copy_of(there.plan())
+    plan["roots"] = {"shared": "../../methods"}
+    for t in plan["tests"].values():
+        t["command"] = list(t["command"]) + ["{shared}/run.py", "--with={shared}/x.csv"]
+    argv = registered_command(there, plan, there.events(), top)[0]
+    check("0.60.1 copied (review L5, L7): a path of the registered command inside the repository is written from @TOP@, at a word's start or "
+          "after =, and a path that merely holds the top's text elsewhere is left as it is",
+          argv[-2:] == ["@TOP@/methods/run.py", "--with=@TOP@/methods/x.csv"]
+          and from_top("/mnt" + str(top) + "/x.csv", top) == "/mnt" + str(top) + "/x.csv")
+    check("0.60.1 copied (review L6): an absolute path the command names that is not there is found, @STUDY@ and the words apart",
+          not_there(["@STUDY@/toy.py", "--out=/no/such/place/x.csv", str(there.d), "-v"]) == ["/no/such/place/x.csv"])
+    (nb2 / "registered.py").write_text(re.sub(r"(?m)^STUDY = .*$", f"STUDY = Path({str(tmp / 'a' / 'studies' / 'STUDY-CP')!r})  # read, never written",
+                                              (nb2 / "registered.py").read_text()))
+    broken = _uv_script(nb2 / "made.py")
+    cmd_notebook(there, A(by="agent:analyst"))
+    ran = _uv_script(nb2 / "made.py")
+    check("0.60.1 copied: a helper an older build wrote with the old place's path fails in the copy, and the rebuild repairs it"
+          + (f" (exit {ran.returncode}: {ran.stderr[-300:]})" if ran.returncode else ""),
+          broken.returncode != 0 and ran.returncode == 0 and str(tmp / "a") not in (nb2 / "registered.py").read_text())
+
+
+SCIENTIST_CELL = ('@app.cell\ndef _(mo, output_record):\n    # my variation: the estimate doubled\n    doubled = 2 * output_record["gain"]["estimate"]\n'
+                  '    mo.md(f"doubled: {doubled}")\n    return (doubled,)\n')
+UNPARSABLE_CELL = 'app._unparsable_cell(\n    r"""\n    half done = (\n    """,\n    name="_"\n)\n'
+MARIMO_RESAVE = """# /// script
+# dependencies = ["marimo==0.26.0", "pyyaml"]
+# ///
+import sys
+from pathlib import Path
+from marimo._ast import codegen, load
+from marimo._ast.app import InternalApp
+src, out = Path(sys.argv[1]), Path(sys.argv[2])
+internal = InternalApp(load.load_app(str(src)))
+cm = internal.cell_manager
+kw = dict(codes=list(cm.codes()), names=list(cm.names()), cell_configs=list(cm.configs()), config=internal.config)
+if "header_comments" in codegen.generate_filecontents.__code__.co_varnames:
+    kw["header_comments"] = codegen.get_header_comments(str(src))
+out.write_text(codegen.generate_filecontents(**kw))
+"""
+SCIENTIST_NOTE = '@app.cell\ndef _(mo):\n    mo.md("A note of mine between the tool\'s cells.")\n    return\n'
+
+
+def _selftest_0601_rebuild(tmp: Path, check) -> None:
+    """0.60.1, fault 2: `sf.py notebook` again keeps every cell the scientist added, in place, the header and `app = marimo.App(...)` line as
+    they stood with the packages the tool needs added, and says which cells it kept; a tool's cell whose body was changed is written afresh
+    and the notebook as it stood is kept beside it, named, ignored by git (the review: H1, M2, M3, M6)."""
+    study = _fresh(tmp / "studies", "STUDY-RB")
+    _to_registration(study, by="human:throwaway-placeholder")
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
+    cmd_notebook(study, A(by="agent:analyst"))
+    folder = tmp / "notebooks" / "STUDY-RB"
+    nb = folder / "study-rb-notebook.py"
+    text = nb.read_text()
+    text = text.replace('dependencies = ["marimo', 'dependencies = ["numpy<3", "marimo').replace(', "pyyaml"]', ', "pyyaml==6.0.2"]')
+    text = text.replace("# ///\n", '#\n# [tool.uv]\n# exclude-newer = "2026-12-01T00:00:00Z"\n# ///\n', 1)
+    text = text.replace("app = marimo.App()", 'app = marimo.App(width="medium")')
+    text = text.replace("\n\n@app.cell\ndef _(mo, registered, run):", "\n\n" + SCIENTIST_NOTE + "\n\n@app.cell\ndef _(mo, registered, run):")
+    text = text.replace('\n\nif __name__ == "__main__":', "\n\n" + UNPARSABLE_CELL + "\n\n" + SCIENTIST_CELL + '\n\nif __name__ == "__main__":')
+    nb.write_text(text)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        said = _refusal(cmd_notebook, study, A(by="agent:analyst"))
+    got = nb.read_text()
+    check("0.60.1 rebuild: the scientist's cells stay, each in its place among the tool's, a cell marimo saved as unparsable among them"
+          + (f" (said: {said})" if said else ""),
+          not said and SCIENTIST_CELL.strip() in got and SCIENTIST_NOTE.strip() in got and UNPARSABLE_CELL.strip() in got
+          and got.index("## Not registered") < got.index("A note of mine") < got.index("registered.table(") < got.index("app._unparsable_cell(")
+          < got.index("my variation") < got.index('if __name__ == "__main__":') and got.count("registered.rerun(") == 1)
+    check("0.60.1 rebuild: the header and the App line stay as the scientist set them, pins and settings kept, nothing added that is there",
+          '"numpy<3"' in got and '"pyyaml==6.0.2"' in got and '"pyyaml"' not in got and 'exclude-newer = "2026-12-01T00:00:00Z"' in got
+          and 'app = marimo.App(width="medium")' in got and got.split("# ///")[1].count("marimo==") == 1)
+    check("0.60.1 rebuild: it says which cells of the scientist's it kept, and keeps nothing beside when no tool's cell changed",
+          "kept 3 cell(s) of yours" in out.getvalue() and "my variation: the estimate doubled" in out.getvalue()
+          and not list(folder.glob("*before-rebuild*")))
+    try:
+        ast.parse(got)
+        parsed = True
+    except SyntaxError:
+        parsed = False
+    check("0.60.1 rebuild: the notebook it writes is Python", parsed)
+    with_mine = got.replace("mo.md(registered.table(output_record))", "mine_half = 0.5\n    mo.md(registered.table(output_record))")
+    nb.write_text(with_mine)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        said = _refusal(cmd_notebook, study, A(by="agent:analyst"))
+    kept = folder / "study-rb-notebook.before-rebuild.py"
+    check("0.60.1 rebuild (review M3): an edit inside a tool's cell is not lost: the cell is written afresh, the notebook as it stood is kept "
+          "beside it, named in the line and ignored by git" + (f" (said: {said})" if said else ""),
+          not said and "mine_half" not in nb.read_text() and kept.is_file() and kept.read_text() == with_mine
+          and "study-rb-notebook.before-rebuild.py" in out.getvalue() and "the output record" in out.getvalue()
+          and "study-rb-notebook.before-rebuild*.py" in (folder / ".gitignore").read_text())
+    if shutil.which("uv"):  # review H1: marimo's own save of the notebook is no change of the scientist's
+        (tmp / "resave.py").write_text(MARIMO_RESAVE)
+        saved = tmp / "saved.py"
+        env = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip()) and not k.startswith("SF_")}
+        ran = subprocess.run(["uv", "run", "--no-config", "--script", str(tmp / "resave.py"), str(nb), str(saved)], capture_output=True, text=True,
+                             env=env, stdin=subprocess.DEVNULL, timeout=600)
+        if saved.is_file():
+            nb.write_text(saved.read_text())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            said = _refusal(cmd_notebook, study, A(by="agent:analyst"))
+        check("0.60.1 rebuild (review H1): after marimo itself saves the notebook, the rebuild sees no change of a tool's cell and keeps the cells"
+              + (f" (exit {ran.returncode}: {ran.stderr[-300:]}; said: {said})" if ran.returncode or said else ""),
+              ran.returncode == 0 and saved.read_text() != got and not said and "differed" not in out.getvalue()
+              and "kept 3 cell(s) of yours" in out.getvalue() and not (folder / "study-rb-notebook.before-rebuild-2.py").exists())
+
+
+
+def _selftest_0601_start_again(tmp: Path, check) -> None:
+    """0.60.1, fault 3: a paper starts again on the scientist's word, told to the agent; the versions git holds from before it are not read as
+    theirs for the new paper, nothing is deleted from history, and a paper folder found gone is said, with what to do (and the review: H2,
+    H3, M1, M4, L2, L5)."""
+    study, out = _writer_study(tmp, git_repo=True, place=False)
+    said = _refusal(manuscript_start_again, study, A(by="agent:writer", told_by="Ada Scientist", in_words="Start the paper again from nothing please."))
+    check("0.60.1 start again (review L5): with no earlier draft in git there is nothing to start again from, and nothing is recorded",
+          "nothing to start again from" in said and not Manuscript(out).last("started.again"))
+    (tmp / "roles-good.yaml").write_text(yaml.safe_dump(ROLES_GOOD))
+    manuscript_place(study, A(by="agent:writer", file=str(tmp / "roles-good.yaml")))
+    manuscript_place(study, A(by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, those roles and readings are right."))
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v1", PAPER_WORDS_GOOD)))
+    _git_commit(tmp, "The Writer Agent")
+    carried = "One synthetic year cannot say whether the toy method helps."
+    (out / "draft.md").write_text((out / "draft.md").read_text().replace(carried, "One synthetic year cannot say much at all about the toy method."))
+    _git_commit(tmp, "Ada Scientist")
+    said = said or _refusal(manuscript_revise, study, A(by="agent:writer"))
+    _git_commit(tmp, "The Writer Agent")
+    last_state = subprocess.run(["git", "-C", str(tmp), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    early = _refusal(manuscript_start_again, study, A(by="agent:writer", told_by="Ada Scientist", in_words="Start the paper again from nothing please."))
+    check("0.60.1 start again: while the paper's folder holds its manuscript log, starting again is refused, saying the scientist deletes it in git"
+          + (f" (first: {said})" if said else ""), not said and "the scientist deletes the folder in git" in early and "git rm" not in early)
+    shutil.rmtree(out)
+    _git_commit(tmp, "Ada Scientist")
+    gone = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True))
+    check("0.60.1 start again: a paper folder found gone, with versions of its draft in git, is said, with both ways on: put it back as it last "
+          "stood (review M1: the commit that holds its last manuscript log), or start again on the scientist's word",
+          "was here before" in gone and f"git checkout {last_state[:12]} -- paper-drafts/STUDY-PD" in gone and "manuscript start-again" in gone
+          and not out.exists())
+    said = _refusal(manuscript_place, study, A(by="agent:writer", file=str(tmp / "roles-good.yaml")))
+    check("0.60.1 start again (review H2): the writer's first step of any kind in the gone folder is refused the same way, and writes no log",
+          "was here before" in said and not (out / MANUSCRIPT_LOG).exists())
+    said = _refusal(manuscript_start_again, study, A(by="agent:writer", in_words="Start the paper again please."))
+    check("0.60.1 start again (review L5): the steer needs the scientist's name in words", "--told-by" in said and not (out / MANUSCRIPT_LOG).exists())
+    check("0.60.1 start again: the steer is the writer's to record, never typed as a person",
+          "agent:writer" in _refusal(manuscript_start_again, study, A(by="human:throwaway-placeholder", told_by="Ada Scientist", in_words="Start the paper again please.")))
+    out.mkdir()
+    (out / "draft.md").write_text("# My own draft\n\nA paragraph typed this morning and not yet committed.\n")
+    said = _refusal(manuscript_start_again, study, A(by="agent:writer", told_by="Ada Scientist", in_words="Start the paper again from my text."))
+    check("0.60.1 start again (review H3): refused while a draft.md is in the folder, saying to move it out and paste what they keep into the new draft",
+          "move it out" in said and (out / "draft.md").read_text().startswith("# My own draft") and not (out / MANUSCRIPT_LOG).exists())
+    shutil.rmtree(out)
+    said = _refusal(manuscript_start_again, study, A(by="agent:writer", told_by="Ada Scientist", in_words="Start the paper again from nothing please."))
+    e = Manuscript(out).last("started.again") or {}
+    check("0.60.1 start again: recorded in the new manuscript log in the scientist's words, with the commit before which git's versions are the "
+          "earlier paper's" + (f" (said: {said})" if said else ""),
+          not said and e.get("data", {}).get("told_by") == "Ada Scientist" and e["data"].get("said") == "Start the paper again from nothing please."
+          and e["data"].get("standing") == TOLD and len(e["data"].get("after_commit") or "") == 40 and e["data"].get("earlier_versions") == 2)
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True))
+    _git_commit(tmp, "The Writer Agent")
+    said = said or _refusal(manuscript_revise, study, A(by="agent:writer"))
+    yours = [x for x in Manuscript(out).events() if x["kind"] == "version.yours"]
+    check("0.60.1 start again: the new paper's skeleton is written and none of the earlier paper's versions is read as the scientist's" + (f" (said: {said[:300]})" if said else ""),
+          not said and not yours)
+    (out / "draft.md").write_text((out / "draft.md").read_text() + "\n" + carried + "\n\nA line of mine in the new paper, written today for it.\n")
+    _git_commit(tmp, "Ada Scientist")
+    said = _refusal(manuscript_revise, study, A(by="agent:writer"))
+    yours = [x for x in Manuscript(out).events() if x["kind"] == "version.yours"]
+    history = subprocess.run(["git", "-C", str(tmp), "log", "--format=%H", "--", "paper-drafts/STUDY-PD/draft.md"], capture_output=True, text=True).stdout.split()
+    check("0.60.1 start again: the scientist's edit to the new paper is theirs, and git's history still holds every earlier version" + (f" (said: {said[:300]})" if said else ""),
+          not said and len(yours) == 1 and yours[0]["data"]["author"] == "Ada Scientist" and len(history) >= 5)
+    prov = (out / PROVENANCE_FILE).read_text() if (out / PROVENANCE_FILE).is_file() else ""
+    rows = {ln.split(" | ")[0][2:21]: ln for ln in prov.splitlines() if ln.startswith("| ")}
+    check("0.60.1 start again (review M4): a paragraph the writer drafted in the earlier paper, carried into the new one, keeps its origin there "
+          "and is named as carried over; the scientist's new line is theirs",
+          f"{DRAFTED} (carried over from the earlier paper)" in rows.get(carried[:19], "") and YOURS in rows.get("A line of mine in t", "")
+          and "## Started again" in prov and "as Ada Scientist told the agent" in prov)
+    _git_commit(tmp, "The Writer Agent")
+    shallow = tmp / "shallow"
+    subprocess.run(["git", "clone", "-q", "--depth", "1", f"file://{tmp}", str(shallow)], capture_output=True)
+    there = Study(shallow / "studies" / "STUDY-PD")
+    said = _refusal(manuscript_revise, there, A(by="agent:writer")) if there.d.is_dir() else "no clone"
+    check("0.60.1 start again (review L2): in a shallow clone the boundary is not there, and the refusal says to fetch the whole history",
+          "git fetch --unshallow" in said)
+
+
+
+def _selftest_0601_texts(tmp: Path, check) -> None:
+    """The texts of 0.60.1: in the pages a scientist reads, the copy, the rebuild and starting a paper again are said."""
+    def text(rel: str) -> str:
+        return " ".join((FACTORY.parent / rel).read_text().split())
+    writer = text("docs/WRITER.md")
+    check("0.60.1 texts: the writer's page says how a paper starts again", "manuscript start-again" in writer)
+    check("0.60.1 texts: the scientists' page says the notebook keeps their cells and a copied repository works",
+          "keeps the cells you added" in text("docs/FOR-SCIENTISTS.md") and "copied" in text("docs/FOR-SCIENTISTS.md")
+          and "kept beside it" in text("docs/FOR-SCIENTISTS.md"))
+    check("0.60.1 texts (review L4): the writer's agent text, the skill revise-with-you and the tool's help name start-again, and the help "
+          "names readings and stands",
+          "manuscript start-again" in text("factory/agents/writer/agent.md") and "start-again" in text("factory/agents/writer/skills/revise-with-you/SKILL.md")
+          and all(w in text("tools/sf.py").split("'manuscript':")[1].split("'referee':")[0] for w in ("`start-again`", "`readings`", "`stands`")))
+
+
+ROUND_0601 = (_selftest_0601_copied, _selftest_0601_rebuild, _selftest_0601_start_again, _selftest_0601_texts)
 
 
 # ---- factory version 0.61.0: study designs as data ---------------------------------------------------------------------------------
