@@ -10486,3 +10486,23 @@ def _selftest_059_review_l3(tmp: Path, check) -> None:
 
 ROUND_059 += (_selftest_059_review_group2, _selftest_059_review_l3)
 
+
+def _selftest_059_opt_in(tmp: Path, check) -> None:
+    """The owner's decision 31: the routine ships opt-in. Nothing starts it: the roles, the skill and the writer's page say that the writer
+    reads the works itself by default, and that the routine runs only when the scientist or the coordinating agent chooses it."""
+    text = lambda *parts: " ".join(FACTORY.joinpath(*parts).read_text().split())  # noqa: E731
+    coord, writer = text("agents", "coordinating", "agent.md"), text("agents", "writer", "agent.md")
+    rtw = text("agents", "writer", "skills", "read-the-works", "SKILL.md")
+    tools = rtw.split("## With the factory's tools")[-1]
+    page = " ".join((REPO / "docs" / "WRITER.md").read_text().split())
+    check("0.59 texts: nothing starts the routine by default: the coordinating agent, the writer, the skill and the writer's page say the writer reads "
+          "the works itself, one after another, and that the routine runs only when the scientist or the coordinating agent chooses it",
+          "Nothing starts it by default: the writer reads the works itself, one after another, unless the scientist or you choose the routine" in coord
+          and "By default you read them yourself, one after another" in writer and "which runs only when the scientist or the coordinating agent chooses it" in writer
+          and "**The whole list in turn**, the usual way" in tools and "sf.py library read <id>" in tools and "sf.py library passage <id>" in tools
+          and "which runs only when the scientist or the coordinating agent chooses it" in tools
+          and "The routine runs only when you or the coordinating agent choose it; by default the writer reads the works itself" in page
+          and "\"paper-drafts/*/reading-notes.md\"" in FACTORY.joinpath("agents", "writer", "agent.md").read_text())
+
+
+ROUND_059 += (_selftest_059_opt_in,)
