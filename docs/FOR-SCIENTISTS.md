@@ -53,7 +53,7 @@ If you do not know, say so. Your answers reach the record in your words: an answ
 
 **You can end the reviews.** Each review sorts its points, as a referee does, into major ones, which could change the conclusion, and minor ones, which only put a number or a word in order. Only a major point sends a preliminary result back for another round. When you think the rounds have gone on long enough, tell Claude: the preliminary result then comes to you with the open points listed, for you to weigh.
 
-**The estimate comes first.** Every preliminary result, finding and request leads with the estimate and its interval in the plan's units, such as 0.26 C per decade (95 percent interval -0.13 to 0.64), and only then the verdict. Wording the factory finds loose comes with a plainer suggestion; only a claim beyond what the output record shows (such as "confirms" when the rule did not give supported) is refused.
+**The estimate comes first.** Every preliminary result, finding and request leads with the estimate and its interval in the plan's units, such as 0.14 C per decade (95 percent interval 0.03 to 0.26), and only then the verdict. Wording the factory finds loose comes with a plainer suggestion; only a claim beyond what the output record shows (such as "confirms" when the rule did not give supported) is refused.
 
 ## What a request asks you
 
