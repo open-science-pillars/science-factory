@@ -74,16 +74,17 @@ def method_names_of(study) -> list | None:
         return None
 
 
-def carried_settings_problems(study, manifest: dict, text: str, factory) -> list:
+def carried_settings_problems(study, manifest: dict, text: str, factory, layers: bool = True) -> list:
     """Why the science settings a registration request carries cannot be frozen, in words (factory version 0.52.0): they must be the
     ones its EVIDENCE.md shows, word for word; within the floors and the group's bounds; each from a layer that gives it here, or from
     one only the writing machine has and that no committed layer above overrides; and, in local mode, where this machine has every
-    layer the agent's did, the ones the layers give here."""
+    layer the agent's did, the ones the layers give here. Without `layers` (the settings are the ones the registration froze, 0.62.2)
+    only the first, the words EVIDENCE.md shows."""
     if not isinstance(manifest, dict) or manifest.get("act") != "registration" or "settings" not in manifest:
         return []
     carried = manifest.get("settings")
     out = ["the request's science settings: " + q for q in settings_tool().carried_problems(
-        carried, settings_resolved(factory, study, live=True), method_names_of(study), full=local_declared(factory))]
+        carried, settings_resolved(factory, study, live=True), method_names_of(study), full=local_declared(factory))] if layers else []
     if isinstance(carried, dict) and "\n".join(frozen_in_words(carried)) not in str(text):
         out.append("the request's science settings are not the ones its evidence summary shows (EVIDENCE.md): the summary is drawn "
                    "from them, and one of the two was changed")
