@@ -4,23 +4,25 @@ The science factory is a set of tools and AI agents that take a question about d
 
 > **What this is.** A demonstration of the factory's real tools, played again on 9 December 2026 on one Linux machine, on a real question and real public data: monthly global temperature anomalies, the GCAG and GISTEMP series of the datasets/global-temp package. Every number, figure and refusal below is a tool's own, from this run. It is not a finding about the climate; do not cite it.
 >
-> **Played again, not a first test.** The months held out here (GISTEMP 2017 to 2025) were unblinded by an earlier run of this demonstration, and the session playing this one had read what that gave. Told of that earlier run the way a scientist would tell it (its result seeded as their own work), the factory refuses this hold-out: "this hold-out overlaps working data already analysed [...] Data a work of yours used is working data, already analysed, and cannot check that work's claims". Those words are kept in the exploratory study's fourth note. The demonstration goes on as a first run would, and says so wherever you decide.
+> **Played again, not a first test.** The months held out here (GISTEMP 2017 to 2025) were unblinded by an earlier run of this demonstration, and the session playing this one had read what that gave. Told of that earlier run in a scratch copy of the study, the way a scientist would tell it (its result added to their library as their own work), the factory refuses this hold-out: "this hold-out overlaps working data already analysed [...] Data a work of yours used is working data, already analysed, and cannot check that work's claims". Those words are kept with the exploratory study's fourth note. The study itself was never told, and the demonstration goes on as a first run would, and says so wherever you decide.
 >
-> **Who played whom.** One session (claude-opus-5-5, with a second taking over from its notes for the curating and the close) played the coordinating agent, the analyst, the writer, the curating agent and the scientist's turns, in the real scientist's words where they exist and otherwise in played words. The reviews and the paper's referee were separate agents on another model (claude-fable-5-2), each started in a fresh context and given only its task file. The person's acts (the registration, the hand-over, the sign-off) were typed outside the agents' sandbox under a placeholder name. No search was made anew: the published works and the 21 reading notes are those of the earlier runs (the notes of 8 December), handed in again through the tool, which checked each one.
+> **Who played whom.** One session (claude-opus-5-5, with a second taking over from its notes for the curating and the close) played the coordinating agent, the analyst, the writer, the curating agent and the scientist's turns, in the real scientist's words where they exist and otherwise in played words. The reviews and the paper's referee were separate agents on another model (claude-fable-5-2), each started in a fresh context and given only its task file. The person's acts (the registration, the hand-over, the sign-off) were typed outside the agents' sandbox under a placeholder name. The playing session made no search anew: the published works, and the 21 reading notes (one per work a reader read for the paper), are those of the earlier runs, the notes of 8 December, handed in again through the tool, which checked each one's form.
 >
-> **One departure.** The real scientist's answer to "is it worth testing?" was *try something else first* (take out El Nino, volcanic and solar variation); those series cannot be fetched here, so the scientist here says *worth testing*. The study ran on factory 0.62.1.
+> **One departure.** The real scientist's answer to "is it worth testing?" was *try something else first* (take out El Nino, volcanic and solar variation); those series cannot be fetched here, so the scientist here says *worth testing* (the played answer keeps the real scientist's first sentence, on why the question is worth asking).
+>
+> **Which factory.** The exploring and the first study ran on factory 0.60.1; the second study, the unblinding and everything after ran on 0.62.1, a fix made during this run. Below, "version" is said of three things, and the sentence around it says which: the factory's version, GISTEMP's version (NASA's tables 3 and 4), and the preliminary result's version (it was recorded five times).
 
-A **bold** name opens each turn; quoted blocks are what a tool printed or wrote.
+A **bold** name opens each turn; quoted blocks are what a tool printed or what stands in the record.
 
 ## Before the first turn
 
 Claude set the factory up in a new repository on this one machine and ran the settings check. The agents run in a sandbox that can read your approvals and never write them, so only you can approve ([For scientists](FOR-SCIENTISTS.md) says how to start Claude that way).
 
-In `factory/factory.yaml` the scientist added a section of their own, "What would settle it", to the one-screen result page every study ends with.
+In `factory/settings.yaml` the scientist added a section of their own, "What would settle it", to the one-screen result page every study ends with.
 
 ## The question
 
-**Scientist (played; the real request):** Does the global surface temperature record show that the rate of warming since about 2010 to 2015 is faster than the rate from about 1970 to 2010, by more than natural year-to-year variation would explain? *(The request goes on with the published claims on both sides, and says everyone, the model included, has seen this record.)* For this demonstration, ask it of the release of 2017-01-21 only, as if it were the newest.
+**Scientist (played; the real request, then a sentence for this demonstration):** Does the global surface temperature record show that the rate of warming since about 2010 to 2015 is faster than the rate from about 1970 to 2010, by more than natural year-to-year variation would explain? *(The request goes on with the published claims on both sides, and says everyone, the model included, has seen this record.)* For this demonstration, ask it of the release of 2017-01-21 only, as if it were the newest.
 
 **Claude:** Your question asks what the record shows, with the periods only roughly set, so it starts as an exploratory study: it can end in a preliminary result, never a finding. My fit note, my advice on how well this suits agents:
 
@@ -44,13 +46,13 @@ Held out from the start: no analysis may read anything dated after 2016, and the
 
 **Claude:** Every analysis is logged and sandboxed. The first was refused by the hold-out guard, which reads what an analysis names: "`analyses/shape.py` holds a date past the cut-off of the release held out (2016-12-31): 2017-01-21", the working release's own date in a plot title. Eight analyses in, three judgement calls decided the answer, and they are yours:
 
-- the noise model for the interval: in synthetic runs of 108 months like the record, the ARMA(1,1) interval covered the truth 0.861 of the time, the AR(1) one 0.748, against 0.95;
-- the line form: one continuous line bending at 2010 gives a change of slope of 0.131 C per decade for GISTEMP, two lines free to jump give 0.336; zero inside both;
+- the noise model for the interval: in synthetic runs of 108 months (the length of the held-out data) with noise like the record's, the ARMA(1,1) interval covered the truth 0.861 of the time, the AR(1) one 0.748, against 0.95;
+- the line form: one continuous line bending at 2010 gives a change of slope of 0.131 C per decade for GISTEMP, two lines free to jump give 0.336; zero is inside both under ARMA(1,1), outside under AR(1) for the two lines;
 - the break: from 1970 at 2010, or later, where the change grows.
 
-**Scientist (played, the words of the first run):** Trust the ARMA(1,1) one. It is what Foster and Rahmstorf used, the monthly residuals plainly carry memory for several months, and your runs show the AR(1) interval is too narrow. [...] The continuous line at 2010. Nothing physical jumps in 2010, and two free lines let a seven-year segment tilt itself on the last warm years. [...] From 1970 with the break at 2010, as I asked it. Picking a later break after seeing the scan is exactly the bias Beaulieu and colleagues warn about.
+**Scientist (played, the words of the run of 2 December):** Trust the ARMA(1,1) one. It is what Foster and Rahmstorf used, the monthly residuals plainly carry memory for several months, and your runs show the AR(1) interval is too narrow. [...] The continuous line at 2010. Nothing physical jumps in 2010, and two free lines let a seven-year segment tilt itself on the last warm years. [...] From 1970 with the break at 2010, as I asked it. Picking a later break after seeing the scan is exactly the bias Beaulieu and colleagues warn about.
 
-**Claude:** Recorded. The first preliminary result followed: 0.131 C per decade (95 percent interval -0.167 to 0.428), zero inside. Its proposed test, carried from the earlier run, was a straight line on the held-out months alone against the working release's 1970 to 2009 rate.
+**Claude:** Recorded. Version 1 of the preliminary result followed: 0.131 C per decade (95 percent interval -0.167 to 0.428), zero inside. Its proposed test, carried from the earlier run, was a straight line on the held-out months alone against the working release's 1970 to 2009 rate.
 
 ## The first independent review, and the test's quantity
 
@@ -58,7 +60,7 @@ Held out from the start: no analysis may read anything dated after 2016, and the
 
 > **holes-found.** Four major points and nine minor ones. None of the four moves the estimate on the page: the change of 0.131 C per decade at 2010 for GISTEMP, with zero inside its interval, reproduces and holds under every check I ran. The four are about where the reading came from and about what the preliminary result proposes to test
 
-The four: the scripts, choices and published passages came from earlier runs of this demonstration, one of which unblinded these months; the proposed test does not ask your question and is not the quantity explored; it sets a version 4 rate against a version 3 rate, which the proposal itself names as unfair; and the interval it turns on covers less than it says. Nothing in the factory compares a proposed test with the calls you answered; only the reviewer could.
+The four: the reading came from earlier runs of this demonstration, and the record could not say what else did (the answer: the scripts, the choices, and one of those runs unblinded these months); the proposed test does not ask your question and is not the quantity explored; it sets a rate from GISTEMP version 4 against one from version 3, which the proposal itself names as unfair; and the interval it turns on covers less than it says. Nothing in the factory compares a proposed test with the calls you answered; only the reviewer could.
 
 I wrote down what was carried from earlier runs as a note, recorded the scripts' unrecorded choices, and put the quantity to you:
 
@@ -66,23 +68,23 @@ I wrote down what was carried from earlier runs as a note, recorded the scripts'
 
 **Scientist (played):** The continuous line bending at 2010, fitted on the one later release at the test, with its change of slope as the registered estimate, and the same with a bend at 2015 as a registered secondary. [...] one release sets like against like.
 
-**Claude:** That cannot be done, and I should have seen it before asking: the unblinding keeps only the later release's own months after the cut-off, by design, so its version of the months to 2016 cannot come in. The only line from 1970 runs on the working release to 2016-12 joined to the held-out months, two versions meeting at the join. A step of s C between them moves the change of slope at 2010 by 0.824 s (A-015), so a step of 0.05 C would move it by 0.041, nearly your 0.05. Which test, then?
+**Claude:** That cannot be done, and I should have seen it before asking: the unblinding keeps only the later release's own months after the cut-off, by design, so its GISTEMP version 4 of the months to 2016 cannot come in. The only line from 1970 runs on the working release to 2016-12 joined to the held-out months, two versions meeting at the join. A step of s C between them moves the change of slope at 2010 by 0.824 s (A-015), so a step of 0.05 C would move it by 0.041, nearly your 0.05. Which test, then?
 
 **Scientist (played):** The continuous line bending at 2010, fitted on the working release through 2016-12 joined to the held-out months of the later release [...]. What it costs is that two versions of the record meet at the join, and that is to be said, not hidden: put a step between the versions into the simulation study, and once the months are unblinded fit the whole later release as a variation in the notebook, not registered, to size the version effect like against like.
 
-**Claude:** Recorded. (That variation, run later in the notebook: the whole later release in one version gives 0.15 at 2010, against the registered 0.14 on the joined record.) Ten more analyses followed, among them the scan carried to a break at 2015:
+**Claude:** Recorded. (That variation, run later in the notebook: the whole later release in one GISTEMP version gives 0.15 at 2010, against the registered 0.14 on the joined record.) Ten more analyses were run across these rounds (six before the first question, one before the second, three after the second review), among them the scan carried to a break at 2015:
 
 ![The change of slope against the break year, 2005 to 2015, for GCAG and GISTEMP, with the AR(1) band (darker) and the ARMA(1,1) band (lighter), the change rising from near zero at 2005 to above 1 at 2015, and the scientist's 0.05 dashed.](walkthrough/break-scan.png)
 
-*Move the break later and the change grows while its band widens. Ending the record a year earlier, in 2015-12, the change at 2010 is -0.001: one year carries its sign.*
+*Move the break later and the change grows while its band widens. Ending the record a year earlier, in 2015-12, the change at 2010 is -0.001 for GISTEMP (GCAG's is 0.058): one year carries GISTEMP's sign.*
 
-The same reviewer then found two more major points. One I could only answer by telling the factory the truth: in a scratch copy, the earlier run's result was seeded as your own work and its dataset confirmed, and the factory refused the same hold-out in the words quoted in the box above. That refusal is now the fourth note of the exploratory study.
+The same reviewer, resumed on version 3 of the preliminary result, found two more major points: the test was still chosen by a session that knew what an unblinding of these months gave, and the join of two GISTEMP versions rested on a premise the factory's words do not bear out. The first I could only answer by telling the factory the truth: in a scratch copy, the earlier run's result was seeded as your own work and its dataset confirmed, and the factory refused the same hold-out in the words quoted in the box above. That refusal is now the evidence of the exploratory study's fourth note.
 
 ## A slip, and three refusals
 
-**Claude:** The fourth note was mine, recorded under the coordinating agent's name; raising a note is the analyst's work. The tool took it, and from then on the coordinating agent counted as having done part of the exploring. It cost three refusals, one after another.
+**Claude:** The fourth note was mine, recorded under the coordinating agent's name; raising a note is the analyst's work. The tool took it, and from then on the coordinating agent counted as having done part of the exploring. It cost three refusals, one after another: two here, the third at the hand-over below.
 
-The review of version 4, by the reviewer the coordinating agent had named:
+The review of version 4 of the preliminary result, by the reviewer the coordinating agent had named:
 
 > REFUSED: agent:review was named as a reviewer by agent:coordinating, who did part of this exploratory study; a reviewer is named by someone who did none of it
 
@@ -94,13 +96,13 @@ So a reviewer whose naming was spoiled cannot be named again by anyone, and noth
 
 > reviewer named (exploring): agent:review-2. Preliminary result version 4 was recorded before this, so agent:review-2 can review the next version, not that one
 
-Version 5 was recorded with the unrecorded review's six minor points mended, and agent:review-2 found no holes (seven minor points, four taken by `explore.py correct`). The preliminary result's screen, version 5, in part:
+Version 5 of the preliminary result was recorded with the six minor points of the review that could not be recorded mended, and agent:review-2 found no holes (seven minor points, four taken by `explore.py correct`). The preliminary result's screen, version 5, in part:
 
 > **The estimate.** 0.131 C per decade: the change of slope at 2010 of the GISTEMP line from 1970, an early look at the quantity to be tested (95 percent interval -0.167 to 0.428), from A-002.
 >
 > **How strong the evidence is.** Weak. For GISTEMP one year carries its sign: ending at 2015-12 the change is -0.001; GCAG's stays positive, and both turn negative only with the last two years cut.
 
-To see everything that was tried, run `uv run tools/explore.py trail` at a terminal:
+To see everything that was tried, run `uv run tools/explore.py trail --exploration explorations/EXPLORATION-1` at a terminal:
 
 ```
 What was tried in EXPLORATION-1, from its log: 18 analyses, 5 figure(s), 11 choice(s), 5 judgement call(s) put to you, 2 early answer(s), 4 note(s) and 2 dead end(s).
@@ -132,21 +134,17 @@ The simulation study ran 1000 synthetic records in each of ten cases, named befo
 
 **Scientist (played):** Register an estimate. Waiting still leaves the test unable to tell my 0.05 from none, and the adjusted question needs series this machine cannot fetch. An estimate fixed in advance, read beside 0.05, is honest about how little the joined record can say.
 
-**Claude:** An estimate's one criterion is interval coverage at least 0.90, the usual value, over all ten cases, hard cases included. It passed without a change of cases or criterion.
+**Claude:** A rule gives a verdict against a bar fixed in advance; an estimate gives the number and its interval with no verdict. An estimate's one criterion is interval coverage at least 0.90, the usual value, over all ten cases, hard cases included. It passed without a change of cases or criterion.
 
-![Left: how often the 95 percent interval of the change at 2010 covers the change put in, for each of the ten cases, all to the right of the usual criterion of 0.90. Right: the estimates of 1000 synthetic records with no change put in, centred near zero, and with a 0.05 C step at the join, shifted to near 0.05.](walkthrough/simulation-study.png)
+The first study's request to register the plan holds a table of how often the design would rule each rival out, and says what it cannot tell apart:
 
-*Right: a step of 0.05 C between the versions at the join, with no change of slope, moves the estimate about as far as the difference that matters.*
-
-The request to register the plan holds a table of how often the design would rule each rival out, and says what it cannot tell apart:
-
-> **This design cannot tell `slowdown` from `no-change`:** with `slowdown` true, the simulation study rules `no-change` out in only 0.01 of its records, and with `no-change` true, `slowdown` in only 0.14, short of the factory's usual value for power, 0.80.
+> **This design cannot tell `slowdown` from `no-change`:** with `slowdown` true, the simulation study rules `no-change` out in only 0.01 of its records, and with `no-change` true, `slowdown` in only 0.13, short of the factory's usual value for power, 0.80.
 >
-> **This design cannot tell `no-change` from `published-speed-up`:** with `no-change` true, the simulation study rules `published-speed-up` out in only 0.15 of its records, and with `published-speed-up` true, `no-change` in only 0.29, short of the factory's usual value for power, 0.80.
+> **This design cannot tell `no-change` from `published-speed-up`:** with `no-change` true, the simulation study rules `published-speed-up` out in only 0.13 of its records, and with `published-speed-up` true, `no-change` in only 0.26, short of the factory's usual value for power, 0.80.
 
 ## Registering the plan, and a fault at the unblinding
 
-**Claude:** The request to register the plan is ready. Its first line:
+**Claude:** The first study's request to register the plan is ready. Its first line (the second study's says the same):
 
 > **What the model may already know.** The model knows this public record and roughly how warm the years after 2016 were, and the session that plans this study has read what an earlier run's unblinding of these same months gave, so this is a replay of the confirmatory step and not a test of the idea.
 
@@ -156,7 +154,13 @@ If you agree, run `uv run tools/sf.py register` in a terminal of your own, not i
 
 > the local registration does not check out: library. Held-out data is unblinded in local mode only on a registration `approved on this machine`. Nothing was unblinded and the unblinding is not used up
 
-**Claude:** That was a fault of the tool, not of your registration. Since factory 0.53.0, which first bound the study's library in the request, the check left the library out of the request's side only, so every study whose request binds a library was refused at a local unblinding. The earlier runs of this demonstration had no library at that point, so none met it. The fix is factory 0.62.1, with a self-test that failed before it. A registered study stays bound to its factory, so the fix could not reach the first study: it was withdrawn with nothing unblinded, the factory updated by your command, and STUDY-2 started from the same hand-over with the same plan. Its simulation study, on a new seed, covered 0.921, 0.924 and 0.921 for the three estimates over all ten cases.
+**Claude:** That was a fault of the tool, not of your registration. Since factory 0.53.0, which first bound the study's library (the published works it relies on, each with its passages) in the request, the check left the library out of the request's side only, so every study whose request binds a library was refused at a local unblinding. The earlier runs of this demonstration had no library at that point, so none met it. The fix is factory 0.62.1, with a self-test that failed before it. A registered study stays bound to its factory, so the fix could not reach the first study: it was withdrawn with nothing unblinded, the factory updated by your command, and STUDY-2 started from the same hand-over with the same plan. Its simulation study, on a new seed, covered 0.921, 0.924 and 0.921 for the three estimates over all ten cases:
+
+![The second study's simulation study. Left: how often the 95 percent interval of the change at 2010 covers the change put in, for each of the ten cases, all to the right of the usual criterion of 0.90. Right: the estimates of 1000 synthetic records with no change put in, centred near 0.02, and with a 0.05 C step at the join, shifted to near 0.06.](walkthrough/simulation-study.png)
+
+*Right: a step of 0.05 C between the GISTEMP versions at the join, with no change of slope, moves the estimate about as far as the difference that matters.*
+
+Its request says the same two things on its own seed: the design cannot tell `slowdown` from `no-change` (0.01 and 0.14) nor `no-change` from `published-speed-up` (0.15 and 0.29).
 
 **Scientist (played):** Yes, the same plan again. Nothing was opened, so nothing is lost but the time.
 
@@ -169,7 +173,7 @@ If you agree, run `uv run tools/sf.py register` in a terminal of your own, not i
 
 ## The unblinding
 
-**Claude:** I committed the study and your approval, then ran `sf.py unblind`; it needs no further approval, because registering the plan approved it. It fetched the release of 2026-11-01 at a fixed version and kept 108 GISTEMP months:
+**Claude:** I committed the study and your approval, then ran `sf.py unblind`; it needs no further approval, because registering the plan approved it. It fetched the release of 2026-11-01 at a fixed commit and kept 108 GISTEMP months:
 
 > Unblinded: the held-out data (test `held-out`) was unblinded once (unblinding 1). The estimate registered in advance: change-2010 0.14 (95 percent interval 0.03 to 0.26), change-2010-offset 0.19 (95 percent interval -0.04 to 0.42), change-2015 0.22 (95 percent interval 0.05 to 0.39). The release after 2016-12-31: 2017-01 to 2025-12.
 
@@ -185,11 +189,11 @@ The fix holds: a study with a library unblinded on its local registration. The r
 
 > **Verdict: block.** One point could change what the finding concludes: the last 31 held-out months carry the estimate, and the finding and the page do not say so. Eight points are minor. The registered numbers themselves are right: every one is in an output record, and all three commands give the same output records again.
 
-Cut at 2023-05, the same method gives 0.07 (-0.07 to 0.20). I built the notebook and ran the checks there, after the unblinding and not registered: the last 31 months carry 0.55 of the estimate, and with an end of that size and no change put in, the plan's simulation covers no change far less often than 95 percent (0.64; 0.44 with the end measured from the no-change line, as the second review asked). The finding was attached again, revised; its second paragraph now begins:
+Cut at 2023-05, the same method gives 0.07 (-0.07 to 0.20). I built the notebook and ran the checks there, after the unblinding and not registered: the last 31 months carry 0.55 of the estimate, and with an end of that size and no change put in, the plan's simulation covers no change far less often than 95 percent (0.64). The finding was attached again, revised; its second paragraph now begins:
 
 > **What it rests on.** More than half of it rests on the last 31 held-out months, 2023-06 to 2025-12. With the held-out months cut at 2023-05 the change is 0.07 (95 percent interval -0.07 to 0.20): zero is inside, and the interval reaches the range of a slowdown. [...] So the interval covers far less than it says if the end of this record is a warm excursion, and the line below that rules out a slowdown holds by this record as registered and is not robust to its end.
 
-The same reviewer reviewed it again: "**Verdict: approve.** The point that blocked the first finding is answered", with four minor points. A minor point enters a finding only with a new version and review, so they went beside it into the request to sign off.
+The same reviewer reviewed it again: "**Verdict: approve.** The point that blocked the first finding is answered", with four minor points, one of which measured the end from the no-change line instead: 0.44, now in the notebook. A minor point enters a finding only with a new version and review, so they went beside it into the request to sign off.
 
 ## The sign-off
 
@@ -197,7 +201,11 @@ The same reviewer reviewed it again: "**Verdict: approve.** The point that block
 
 > **The estimate.** The change of slope at 2010 of the line from 1970: 0.14 C per decade (95 percent interval 0.03 to 0.26); an estimate registered in advance, with no verdict.
 >
+> [...]
+>
 > More than half of this estimate rests on the last two and a half years of the record: without them zero is inside the interval. Under an end that warm the interval covers far less than it says, so the slowdown is ruled out as registered, not robustly. A replay, not a test: this study's planner had read an earlier unblinding of these months.
+>
+> [...]
 >
 > **What would settle it** *(your section)*. The whole later release fitted in one version, to size the join; the adjusted question; and months no run has unblinded, from 2026 on.
 
@@ -214,37 +222,41 @@ Signing off means a true record of an estimate fixed in advance and what it gave
 
 ## On request: a notebook
 
-**Scientist (played):** Fit the whole later release in one version, as I asked, to size the join.
+**Scientist (played, for this page):** Fit the whole later release in one GISTEMP version, as I asked, to size the join.
 
 **Claude:** `sf.py notebook` built a marimo notebook in `notebooks/STUDY-2/`, outside the study. Its first cell, "Reproduce the registered result", runs the registered analysis in a copy of the study and stops if the number differs. Your cell sits under "Not registered", and a rebuild kept it ("built again: kept 1 cell(s) of yours, each where it stood"). As `marimo run` shows it:
 
-![The notebook as the scientist sees it: under "Reproduce the registered result", the sentence that the registered analysis gives 0.14 (0.03 to 0.26), the registered number; the section headed Not registered; and the scientist's cell: the whole later release in one version gives 0.15 at 2010 (0.03 to 0.27), and version 4 minus version 3 over their common months is -0.003 C on average.](walkthrough/notebook-variation.png)
+![The notebook as the scientist sees it: under "Reproduce the registered result", the sentence that the registered analysis gives 0.14 (0.03 to 0.26), the registered number; the section headed Not registered; and the scientist's cell: the whole later release in one version gives 0.15 at 2010 (0.03 to 0.27), and GISTEMP version 4 minus version 3 over their common months is -0.003 C on average.](walkthrough/notebook-variation.png)
 
-Not registered and changing nothing: the join of two versions moves this estimate little.
+Not registered and changing nothing: the join of two GISTEMP versions moves this estimate little.
 
 ## On request: the paper
 
-**Scientist (played):** Now the paper. Use the routine for the literature: the paper's argument rests on what its works say, so each should be read by a reader of its own and the notes checked before I confirm them.
+**Scientist (played, for this page):** Now the paper. Use the routine for the literature: the paper's argument rests on what its works say, so each should be read by a reader of its own and the notes checked before I confirm them.
 
-**Claude:** The routine is opt-in; it starts one reader per work that carries a claim, 21 here. Those works were read on 8 December, so the 21 notes of that day were handed in again through the routine's own `done`; the tool accepted all 21 against its contract. The writer added the 26 works the earlier searches found and placed 32 (data, method, prior results, assessments), each with what it concludes and its passage.
+**Claude:** The routine is an opt-in sequence of agent steps for the literature: one reader per work that will carry a claim in the paper, then how the published results divide, then your word on the notes. First the writer added the 26 works the earlier searches found to the six the study began with, 32 in all. Of these, 21 carry a claim, so the routine started 21 readers. Those works were read on 8 December, so the 21 notes of that day were handed in again through the routine's own `done`; the tool accepted all 21, checking each one's form. Then all 32 were placed (data, method, prior results, assessments), each with what it concludes and its passage.
 
 **Scientist (played):** Yes, all thirty-two as placed, with what each concludes and its passages. Hold the text to three things: Foster and Rahmstorf's numbers are of the adjusted series, not of what we estimate; Samset's two findings are cited together; and nothing is set beside our change of slope as the same quantity unless it is one.
 
-**Claude:** The writer planned three figures, the third the one you said a reader must see (the estimate ended at each year from 2019 to 2025); `sf.py` drew each from its records alone. It then wrote an AGU letter from the fact sheet. The citation check held every sentence that credits a work against the passage it relies on, and caught one: a sentence crediting Rantanen and Laaksonen (2024) with "internal variability alone", where their passage says internal variability together with the steady rise in greenhouse gas forcing. It was rewritten. The Introduction and the Discussion are yours; you made three paragraphs your own (the replay said in the Introduction, a claim no record held taken out of the Discussion, the Use of AI paragraph).
+**Claude:** The writer planned three figures: the series with its line, the estimate beside no change and 0.05, and the estimate with the later data ended at each year from 2019 to 2025.
 
-The draft went to a referee, an agent in a fresh context using the skill `referee-a-paper-draft` (each cited work looked up at its source, the numbers recomputed with its own code). Its verdict was major revision, on three points: the title, abstract and conclusions claimed an estimate fixed before the later years were read, where the record says an earlier run had read them and the quantity was changed twice; the abstract's coverage was not measured like against like; and the Results and Discussion leaned toward no change. The writer answered each with the skill `answer-the-referee`, the response beside the draft. The fifth draft's first page:
+**Scientist (played):** Yes to all three. Lead with what the estimate rests on: the third figure is the one a reader must see, so keep it.
+
+**Claude:** `sf.py` drew each from its records alone. The writer then wrote an AGU letter from the fact sheet (the numbers, figures and your decisions, drawn from the record). The citation check held every sentence that credits a work against the passage it relies on, and caught one: a sentence crediting Rantanen and Laaksonen (2024) with "internal variability alone", where their passage says internal variability together with the steady rise in greenhouse gas forcing. It was rewritten. The Introduction and the Discussion are yours; you made three paragraphs your own (the replay said in the Introduction, a claim no record held taken out of the Discussion, the Use of AI paragraph).
+
+The draft went to a referee, an agent in a fresh context using the skill `referee-a-paper-draft` (20 of the 27 cited works confirmed at a page it fetched, 2 not reachable, 5 data citations not read; the numbers recomputed with its own code). Its verdict was major revision, on three points: the title, abstract and conclusions claimed an estimate fixed before the later years were read, where the record says an earlier run had read them and the quantity was changed twice; the abstract's coverage was not measured like against like; and the Results and Discussion leaned toward no change. The writer answered the three with the skill `answer-the-referee`, the Discussion's part in your round, and the response beside the draft; the title and abstract now say the replay, and the coverage is given like for like, 0.44 first. The next draft, the writer's fifth version of its text (the referee read the fourth), on its first page:
 
 ![Page 1 of the fifth draft: the title "Replayed rather than tested, the change of slope of NASA's temperature record at 2010, estimated on nine later years that an earlier run had already read", the stamp, three Key Points (the replay, 0.14 with its interval, more than half resting on the 31 months from June 2023) and the abstract, which gives the coverage 0.44 measured from the straight line.](walkthrough/paper-page.png)
 
-And Figure 2, after the answer:
+And Figure 2 as it stands in that draft:
 
 ![Figure 2 of the fifth draft: the change of slope at 2010 (0.14, 0.03 to 0.26), the two secondaries (0.22 at 2015; 0.19 with a free offset), and the change with the later data ending in May 2023 (0.07, -0.07 to 0.20, labelled not preregistered), beside no change and 0.05.](walkthrough/paper-figure.png)
 
-Left for the next round, listed: the stamp and the Author Contributions, which the tools write from the record's names; references added without their journals; the rivals' ranges, which a figure plan cannot draw from a list. No referee has read this draft. Nobody approves or signs it; it stays outside the record.
+Not answered: two of the referee's fifteen findings (the Introduction's argument, left to you; what the months in hand say of the end, which needs analyses not run) and most of its 34 flagged lines. Left for the next round, listed: the stamp on the first page and the Author Contributions, which the tools write from the record's names; references added without their journals; the rivals' ranges, which a figure plan cannot draw from a list. No referee has read this draft. Nobody approves or signs it; it stays outside the record.
 
 ## Curating, and the close
 
-**Claude:** The curating agent sent each of the seven open notes where it belongs: four drafted pages for your queue (the releases change the products behind the record; a study played again is not a first test of its held-out months; the last warm months of a short window can carry a change of slope; published tests differ in whether the break year is chosen and in the noise model), and one declined as about this study alone. `knowledge.py check-drafts` passed, and `waiting.py` lists the four as waiting on you. I closed the study:
+**Claude:** The curating agent sent each of the seven open notes (the exploratory study's four and the second study's three; the withdrawn study's two stay with it) where it belongs: six of them into four drafted pages for your queue (the releases change the products behind the record; a study played again is not a first test of its held-out months; the last warm months of a short window can carry a change of slope; published tests differ in whether the break year is chosen and in the noise model), and one declined as about this study alone. `knowledge.py check-drafts` passed, and `waiting.py` lists the four as waiting on you. I closed the study, and `sf.py status` now says:
 
 > STUDY-2: closed, as finding signed.
 > The registration of the plan: approved by you, on this machine (local).
