@@ -118,7 +118,7 @@ The plan, the code, the request, the test output records, the proposal of the he
 
 ## What a file can change, and how a change is made
 
-Editing `factory.yaml` can add, remove or reorder stages built from the checks above, and change who does a stage. Scorers choose the checks. An agent's file changes what it may do, which the summary puts first. A new kind of check, study, decision rule or material needs code, with a self-test that fails without it. A change is a pull request: `sf.py log-change` records the problem, the change and its prediction before it is tried, and what it did after. Nothing is adopted automatically. Tag and release each definition version beside the change log.
+Editing `factory.yaml` can add, remove or reorder stages built from the checks above, and change who does a stage. Scorers choose the checks. An agent's file changes what it may do, which the summary puts first. A new kind of check, study, decision rule or material needs code, with a self-test that fails without it. Whatever a round adds to what a request binds, or lets change after the registration, is taken through one registration on a real route and its unblinding (`_local_unblinding` in the study tool's self-test, one line), not only through the typed practice one, where the unblinding never holds the request to the files. A change is a pull request: `sf.py log-change` records the problem, the change and its prediction before it is tried, and what it did after. Nothing is adopted automatically. Tag and release each definition version beside the change log.
 
 ## Receiving fixes: the pin and the update
 

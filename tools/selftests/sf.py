@@ -129,6 +129,26 @@ def _to_registration(study: Study, by: str = "human:tester") -> None:
     cmd_registration(study, A(by=by, evidence=URL))
 
 
+def _local_unblinding(study: Study, lf: Path, after=None) -> str:
+    """A study taken through a registration on a local factory (`lf`, from `local_factory`) and its unblinding, as a person who works
+    alone takes it (factory version 0.62.2): the tests, the request, the person's registration on this machine, then `after(study)`,
+    what the round lets change after the registration, then the unblinding. Returns the unblinding's refusal, or "" when it unblinded.
+    On the practice route `_to_registration` takes, the unblinding never holds the request to the files; this route does. A round that adds
+    to what a request binds, or lets change after the registration, goes through this once (docs/CREATE-A-FACTORY.md)."""
+    saved = Study.default_route
+    Study.default_route = None
+    try:
+        cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+        cmd_test(study, A(what="working-data", by="agent:analyst"))
+        cmd_request_registration(study, A(by="agent:coordinating", factory=str(lf)))
+        cmd_registration(study, A(by="human:throwaway-placeholder", local=True, factory=str(lf)))
+        if after is not None:
+            after(study)
+        return _refusal(cmd_unblind, study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+    finally:
+        Study.default_route = saved
+
+
 def _posted(study: Study) -> list:
     """What a responsible scientist would have posted on the tracking issue: the log fingerprint at the registration and after each unblinding."""
     return [f"{e['seq']}:{e['hash']}" for e in study.events() if e["kind"] in ("registration.recorded", "unblinding.finished")]
@@ -230,6 +250,9 @@ def _selftest_local(tmp: Path, check) -> None:
     Study.default_route = None  # the real routes: nothing here is practice unless it says so
     try:
         study = _fresh(ws / "studies", "LOCAL-1")
+        cited = study.plan()  # a library bound by the request (0.62.2): the person's path is run with one, as the walkthrough met it
+        cited["published"] = _in_library(study, PAPER_LIBRARY[:1])
+        study.plan_path.write_text(yaml.safe_dump(cited, sort_keys=False))
         cmd_test(study, A(what="simulation-study", by="agent:analyst"))
         cmd_test(study, A(what="working-data", by="agent:analyst"))
         cmd_request_registration(study, A(by="agent:coordinating", factory=str(lf)))
@@ -302,6 +325,7 @@ def _selftest_local(tmp: Path, check) -> None:
               "ledger` and opens nothing", stage_of(forged, lf)["acts"]["registration"]["standing"] == NOT_IN_LEDGER
               and "ledger" in _refusal(cmd_unblind, forged, A(test="held-out", by="agent:coordinating", factory=str(lf)))
               and not forged.last("unblinding.started"))
+        _grow_library(study)  # the library may grow through the tool after the registration (0.53.0), and the unblinding goes on
         cmd_unblind(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
         check("local mode: the held-out data is unblinded on the local registration, with no word of practice", bool(study.last("unblinding.finished"))
               and study.last("unblinding.started")["data"]["registration_standing"] == want)
@@ -1780,6 +1804,9 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             g("add", "-A"), g("commit", "-q", "-m", "start")
             g("checkout", "-q", "-b", "registration/R1")
             study = _fresh(repo / "studies", "R1", start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating"))
+            cited = study.plan()  # a library bound by the request (0.62.2): the pull-request route is run with one
+            cited["published"] = _in_library(study, PAPER_LIBRARY[:1])
+            study.plan_path.write_text(yaml.safe_dump(cited, sort_keys=False))
             cmd_test(study, A(what="simulation-study", by="agent:analyst"))
             cmd_test(study, A(what="working-data", by="agent:analyst"))
             cmd_request_registration(study, A(by="agent:coordinating"))
@@ -1902,6 +1929,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
                   "did not bear the registration out" in hostile and "an author's own approval does not count" in hostile and not study.last("unblinding.started")
                   and study.last("act.verification")["data"]["result"] == REFUTED)
             PLATFORM_CALL = _stand_in_platform(study, "registration", merge, on_branch)
+            _grow_library(study)  # the library may grow through the tool after the registration (0.53.0), and the unblinding goes on
             cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
             shown, asked = stage_of(study, FACTORY)["acts"]["registration"], study.last("act.verification")
             check("a registration that is a merge on the protected branch, reachable from HEAD, with a manifest that matches, and that the platform "
@@ -3737,6 +3765,19 @@ def selftest() -> int:
                 fn(Path(t).resolve(), check)
             except Exception as e:  # noqa: BLE001
                 check(f"0.62.1 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+            finally:
+                if kept_home is None:
+                    os.environ.pop("SCIENCE_FACTORY_HOME", None)
+                else:
+                    os.environ["SCIENCE_FACTORY_HOME"] = kept_home
+                SETTINGS_CLI[:] = []
+    for fn in globals().get("ROUND_0622", ()):  # factory version 0.62.2: what the unblinding holds after a registration
+        kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                fn(Path(t).resolve(), check)
+            except Exception as e:  # noqa: BLE001
+                check(f"0.62.2 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
             finally:
                 if kept_home is None:
                     os.environ.pop("SCIENCE_FACTORY_HOME", None)
@@ -11950,7 +11991,6 @@ def _selftest_062_texts(tmp: Path, check) -> None:
 ROUND_062 = (_selftest_062_plan, _selftest_062_register, _selftest_062_wait, _selftest_062_opened, _selftest_062_page, _selftest_062_texts)
 
 
-
 def _selftest_0621_library_after(tmp: Path, check) -> None:
     """0.62.1, a fault met by the walkthrough's rerun: the library may change after the registration (AFTER_REGISTRATION), so the checks
     made at the unblinding leave it out; they left it out of the request's side only, so a study whose request binds a library could
@@ -11976,3 +12016,143 @@ def _selftest_0621_library_after(tmp: Path, check) -> None:
 
 
 ROUND_0621 = (_selftest_0621_library_after,)
+
+
+def _library_study(tmp: Path, name: str) -> Study:
+    """A toy study whose plan cites one work of its library, so its request binds the library (0.62.2)."""
+    study = _fresh(tmp / "studies", name)
+    plan = study.plan()
+    plan["published"] = _in_library(study, PAPER_LIBRARY[:1])
+    study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    return study
+
+
+def _uncited_library_study(tmp: Path, name: str) -> Study:
+    """A toy study with a library its plan does not cite: the request binds the library, and only the study log holds it (0.62.2)."""
+    study = _fresh(tmp / "studies", name)
+    _in_library(study, PAPER_LIBRARY[:1])
+    return study
+
+
+def _grow_library(study: Study) -> None:
+    library_passage(A(id="foster2011", study=str(study.d), by="agent:analyst", at="section 3", text="a second located passage"))
+
+
+def _hand_edit_library(study: Study) -> None:
+    path = study.d / "library.yaml"
+    path.write_text(path.read_text().replace("section 2", "section 9"))
+
+
+def _selftest_0622_merged(tmp: Path, check) -> None:
+    """0.62.2 (the review of 0.62.1, M1): the unblinding's check of a merged request (the pull-request route) leaves the library out on
+    both sides too, and holds a library changed outside the tool to the study log (M2)."""
+    os.environ["SCIENCE_FACTORY_HOME"] = str(tmp / "home")
+    study = _uncited_library_study(tmp, "STUDY-LM")
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(study, A(by="agent:coordinating"))
+    asked = json.loads((study.d / "registration-request" / "manifest.json").read_text())
+    merged = request_problems(study, "registration", FACTORY, merged=asked, skip=AFTER_REGISTRATION)
+    check("0.62.2: a merged request that binds the library checks out at the unblinding with nothing changed" + (f" (said: {merged})" if merged else ""),
+          "library" in asked and not merged)
+    _grow_library(study)
+    merged = request_problems(study, "registration", FACTORY, merged=asked, skip=AFTER_REGISTRATION)
+    check("0.62.2: and once the library grew through the tool, while the merged request without the skip names the library"
+          + (f" (said: {merged})" if merged else ""),
+          not merged and any("library" in q for q in request_problems(study, "registration", FACTORY, merged=asked)))
+    _hand_edit_library(study)
+    merged = request_problems(study, "registration", FACTORY, merged=asked, skip=AFTER_REGISTRATION)
+    local = request_problems(study, "registration", FACTORY, skip=AFTER_REGISTRATION)
+    check("0.62.2: a library edited by hand is refused at the unblinding's check in both branches, held to the study log's last write"
+          + f" (said: {merged} / {local})", any("edited by hand" in q for q in merged) and any("edited by hand" in q for q in local))
+
+
+def _selftest_0622_local(tmp: Path, check) -> None:
+    """0.62.2: the person's path, a registration on a local factory and its unblinding, with a library (M2) and with a settings layer
+    changed after the registration (M3, docs/SETTINGS.md: a later change in any layer cannot move a registered study)."""
+    os.environ["SCIENCE_FACTORY_HOME"] = str(tmp / "home")
+    lf = local_factory(tmp)
+    said = _local_unblinding(_library_study(tmp, "STUDY-LG"), lf, _grow_library)
+    check("0.62.2: a study whose library grew through the tool after its local registration is unblinded" + (f" (said: {said})" if said else ""),
+          not said)
+    hand = _uncited_library_study(tmp, "STUDY-LH")
+    said = _local_unblinding(hand, lf, _hand_edit_library)
+    check(f"0.62.2: a library edited by hand after the local registration is refused at the unblinding, and nothing is used up (said: {said})",
+          "edited by hand" in said and "not used up" in said and not hand.last("unblinding.started"))
+    gone = _uncited_library_study(tmp, "STUDY-LD")
+    said = _local_unblinding(gone, lf, lambda s: (s.d / "library.yaml").unlink())
+    check(f"0.62.2: a library deleted after the local registration is refused at the unblinding (said: {said})",
+          "is missing" in said and not gone.last("unblinding.started"))
+
+    def tighten(study: Study) -> None:
+        (tmp / "home").mkdir(parents=True, exist_ok=True)
+        (tmp / "home" / "settings.yaml").write_text("criteria:\n  coverage_when_true: 0.92\n")
+    moved = _fresh(tmp / "studies", "STUDY-LS")
+    said = _local_unblinding(moved, lf, tighten)
+    check("0.62.2: your own settings layer changed after the local registration does not move the study: it is unblinded on the settings the "
+          "registration froze" + (f" (said: {said})" if said else ""), not said and bool(moved.last("unblinding.finished")))
+    (tmp / "home" / "settings.yaml").unlink()
+
+
+def _selftest_0622_settings_merged(tmp: Path, check) -> None:
+    """0.62.2 (M3) in the merged branch: a request's settings are held to the ones the registration froze, not to the layers as they stand;
+    a request whose settings were edited is still refused."""
+    os.environ["SCIENCE_FACTORY_HOME"] = str(tmp / "home")
+    study = _fresh(tmp / "studies", "STUDY-SM")
+    fc = tmp / "repo" / "factory"  # a copy of the factory, whose study layer (factory/settings.yaml) this round may change
+    shutil.copytree(FACTORY, fc, ignore=shutil.ignore_patterns("__pycache__"))
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(study, A(by="agent:coordinating", factory=str(fc)))
+    asked = json.loads((study.d / "registration-request" / "manifest.json").read_text())
+    cmd_registration(study, A(by="human:tester", evidence=URL, factory=str(fc)))
+    (fc / "settings.yaml").write_text("criteria:\n  power_to_refute_when_false: 0.85\n")
+    merged = request_problems(study, "registration", fc, merged=asked, skip=AFTER_REGISTRATION)
+    check("0.62.2: a layer changed after the registration does not refuse the merged request at the unblinding" + (f" (said: {merged})" if merged else ""),
+          not merged)
+    edited = json.loads(json.dumps(asked))
+    edited["settings"]["values"]["criteria.coverage_when_true"] = 0.97
+    check("0.62.2: a merged request whose settings are not the ones the registration froze is still refused",
+          bool(request_problems(study, "registration", FACTORY, merged=edited, skip=AFTER_REGISTRATION)))
+
+
+def _selftest_0622_check_request(tmp: Path, check) -> None:
+    """0.62.2 (L3): `check-request --act registration` after the registration leaves out what may change after it (the library)."""
+    os.environ["SCIENCE_FACTORY_HOME"] = str(tmp / "home")
+    lf = local_factory(tmp)
+    study = _uncited_library_study(tmp, "STUDY-LC")
+    said = _local_unblinding(study, lf, _grow_library)
+    asked = _refusal(cmd_check_request, study, A(act="registration", factory=str(lf)))
+    check("0.62.2: after the registration, `check-request --act registration` lets the library grow through the tool" + (f" (said: {asked})" if asked else ""),
+          not said and not asked)
+    _hand_edit_library(study)
+    check("0.62.2: and still refuses a library edited by hand", "edited by hand" in _refusal(cmd_check_request, study, A(act="registration", factory=str(lf))))
+    typed = _uncited_library_study(tmp, "STUDY-LT")  # a typed practice registration on the branch does not turn the required check green
+    cmd_test(typed, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(typed, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(typed, A(by="agent:coordinating"))
+    _grow_library(typed)
+    cmd_registration(typed, A(by="human:tester", evidence=URL))
+    check("0.62.2 (N1): after a typed practice registration, `check-request` still refuses a request the library has outgrown",
+          "library" in _refusal(cmd_check_request, typed, A(act="registration")))
+
+
+def _selftest_0622_words(tmp: Path, check) -> None:
+    """0.62.2, seen in passing: the refusals at the unblinding say what a person would, and the plan check's ends like the others."""
+    src = (TOOL.parent / "parts" / "sf" / "acts.py").read_text()
+    check("0.62.2: the unblinding's refusals say `register again` and `registers again`, not words a rename put there",
+          "or registration again" not in src and "person registrations again" not in src
+          and "or register again" in src and "person registers again" in src)
+    os.environ["SCIENCE_FACTORY_HOME"] = str(tmp / "home")
+    study = _fresh(tmp / "studies", "STUDY-PC")
+    _to_registration(study)
+    plan_path = study.plan_path
+    plan = yaml.safe_load(plan_path.read_text())
+    plan["published"] = [{"library": "nowhere2000", "says": "a work the library does not hold"}]
+    plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    said = _refusal(cmd_unblind, study, A(test="held-out", by="agent:coordinating"))
+    check(f"0.62.2: a refusal from the plan check at the unblinding ends as the others there (said: {said})",
+          "does not pass its check" in said and said.endswith("Nothing was unblinded and the unblinding is not used up"))
+
+
+ROUND_0622 = (_selftest_0622_merged, _selftest_0622_local, _selftest_0622_settings_merged, _selftest_0622_check_request, _selftest_0622_words)
